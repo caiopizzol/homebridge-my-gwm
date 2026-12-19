@@ -9,6 +9,7 @@ on:
       - 'src/**'
       - 'certs/**'
       - 'package.json'
+      - 'config.schema.json'
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
       - 'tsconfig.json'
