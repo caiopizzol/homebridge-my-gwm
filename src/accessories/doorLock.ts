@@ -58,6 +58,6 @@ export class DoorLockAccessory {
       )
     }
 
-    this.service.updateCharacteristic(this.platform.Characteristic.LockCurrentState, value)
+    this.platform.scheduleCommandRefresh()
   }
 }

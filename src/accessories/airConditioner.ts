@@ -101,6 +101,8 @@ export class AirConditionerAccessory {
         this.platform.api.hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE,
       )
     }
+
+    this.platform.scheduleCommandRefresh()
   }
 
   private async setTargetTemperature(value: CharacteristicValue): Promise<void> {

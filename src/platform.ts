@@ -24,6 +24,7 @@ import { GWMClient } from './api/gwmClient.js'
 import type { GWMConfig, VehicleStatus } from './api/types.js'
 import { PLATFORM_NAME, PLUGIN_NAME } from './settings.js'
 
+const COMMAND_REFRESH_DELAY_MS = 60_000
 const DEFAULT_REFRESH_INTERVAL_SECONDS = 900
 const MIN_REFRESH_INTERVAL_SECONDS = 300
 const MAX_REFRESH_INTERVAL_SECONDS = 2_147_483
@@ -35,6 +36,7 @@ export class GWMPlatform implements DynamicPlatformPlugin {
   public readonly accessories: Map<string, PlatformAccessory> = new Map()
   public client!: GWMClient
   private vehicleStatus: VehicleStatus | null = null
+  private commandRefresh?: NodeJS.Timeout
 
   constructor(
     public readonly log: Logger,
@@ -46,6 +48,7 @@ export class GWMPlatform implements DynamicPlatformPlugin {
 
     this.log.debug('Initializing GWM platform')
 
+    this.api.on('shutdown', () => clearTimeout(this.commandRefresh))
     this.api.on('didFinishLaunching', () => {
       this.discoverDevices()
     })
@@ -210,17 +213,24 @@ export class GWMPlatform implements DynamicPlatformPlugin {
     }
   }
 
+  scheduleCommandRefresh(): void {
+    clearTimeout(this.commandRefresh)
+    this.commandRefresh = setTimeout(() => this.refreshStatus(), COMMAND_REFRESH_DELAY_MS)
+  }
+
+  private async refreshStatus(): Promise<void> {
+    try {
+      this.vehicleStatus = await this.client.getStatus()
+    } catch (err) {
+      this.log.error('Status polling failed:', err)
+    }
+  }
+
   private startStatusPolling(): void {
     const effectiveIntervalSeconds = this.getRefreshInterval()
     const interval = effectiveIntervalSeconds * 1000
 
-    setInterval(async () => {
-      try {
-        this.vehicleStatus = await this.client.getStatus()
-      } catch (err) {
-        this.log.error('Status polling failed:', err)
-      }
-    }, interval)
+    setInterval(() => this.refreshStatus(), interval)
 
     this.log.info(`Status polling started (every ${effectiveIntervalSeconds}s)`)
   }
