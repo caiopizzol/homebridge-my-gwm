@@ -69,6 +69,7 @@ function readStatus(body: unknown): VehicleStatusResponse['data'] | null {
 
 const knownSensorCodes = new Set(Object.values(SENSOR_CODES).map(String))
 const loginAgent = new https.Agent({ rejectUnauthorized: true })
+const REQUEST_TIMEOUT_MS = 15_000
 
 export class GWMClient {
   private readonly config: GWMConfig
@@ -77,6 +78,7 @@ export class GWMClient {
   private tokens: AuthTokens | null = null
   private deviceId: string
   private readonly vehicleAgent: https.Agent
+  private commandPending = false
   private lastCommand: LastCommand | null = null
   private cachedStatus: VehicleStatus | null = null
   private readonly usage: ApiUsageStats = {
@@ -202,7 +204,7 @@ export class GWMClient {
           },
           httpsAgent: loginAgent,
           maxRedirects: 0,
-          timeout: 15_000,
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         },
       )
 
@@ -367,13 +369,6 @@ export class GWMClient {
     return (await this.requestStatus())?.data ?? null
   }
 
-  private canSendCommand(): boolean {
-    if (!this.lastCommand) {
-      return true
-    }
-    return Date.now() - this.lastCommand.timestamp >= COMMAND_TIMEOUT_MS
-  }
-
   async getCommandResult(
     seqNo: string,
   ): Promise<{ remoteType: string; resultCode: string } | null> {
@@ -412,14 +407,15 @@ export class GWMClient {
     serviceCode: string,
     instructions: Record<string, unknown>,
   ): Promise<CommandResult> {
-    if (!(await this.authenticate())) {
-      return { result: false, message: 'Authentication failed' }
+    if (this.commandPending) {
+      return { result: false, message: 'A vehicle command is already in progress' }
     }
 
-    if (!this.canSendCommand()) {
-      const waitTime = Math.ceil(
-        (COMMAND_TIMEOUT_MS - (Date.now() - (this.lastCommand?.timestamp ?? 0))) / 1000,
-      )
+    const remaining = this.lastCommand
+      ? this.lastCommand.timestamp + COMMAND_TIMEOUT_MS - Date.now()
+      : 0
+    if (remaining > 0) {
+      const waitTime = Math.ceil(remaining / 1000)
       this.log.warn(`Command rate limited, wait ${waitTime}s`)
       return {
         result: false,
@@ -427,23 +423,32 @@ export class GWMClient {
       }
     }
 
-    const seqNo = `${crypto.randomUUID().replace(/-/g, '')}1234`
-
-    const payload = {
-      instructions: {
-        [serviceCode]: instructions,
-      },
-      remoteType: 0,
-      securityPassword: md5(this.config.pin),
-      seqNo,
-      type: 2,
-      vin: this.config.vin,
-    }
-
+    this.commandPending = true
+    let attempt: { seqNo: string; signal: AbortSignal } | undefined
     try {
+      if (!(await this.authenticate())) {
+        return { result: false, message: 'Authentication failed' }
+      }
+
+      const seqNo = `${crypto.randomUUID().replace(/-/g, '')}1234`
+
+      const payload = {
+        instructions: {
+          [serviceCode]: instructions,
+        },
+        remoteType: 0,
+        securityPassword: md5(this.config.pin),
+        seqNo,
+        type: 2,
+        vin: this.config.vin,
+      }
+
       this.usage.commandRequests += 1
       const client = this.createApiClient()
-      const response = await client.post<unknown>('/vehicle/T5/sendCmd', payload)
+      attempt = { seqNo, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) }
+      const response = await client.post<unknown>('/vehicle/T5/sendCmd', payload, {
+        signal: attempt.signal,
+      })
 
       this.lastCommand = { seqNo, timestamp: Date.now() }
 
@@ -461,8 +466,13 @@ export class GWMClient {
       return { result: false, message, code }
     } catch (err: unknown) {
       this.usage.commandFailures += 1
+      if (attempt?.signal.aborted) {
+        this.lastCommand = { seqNo: attempt.seqNo, timestamp: Date.now() }
+      }
       this.logRequestError('Command failed', err)
       return { result: false, message: 'Command failed' }
+    } finally {
+      this.commandPending = false
     }
   }
 
