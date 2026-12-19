@@ -31,15 +31,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function isAuthTokens(value: unknown): value is AuthTokens {
-  return (
-    isRecord(value) &&
-    typeof value.accessToken === 'string' &&
-    value.accessToken.length > 0 &&
-    typeof value.refreshToken === 'string' &&
-    typeof value.expiresAt === 'number' &&
-    Number.isFinite(value.expiresAt)
-  )
+function readTokenPair(value: unknown): Pick<AuthTokens, 'accessToken' | 'refreshToken'> | null {
+  if (!isRecord(value)) return null
+  const { accessToken, refreshToken } = value
+  if (typeof accessToken !== 'string' || !accessToken) return null
+  if (refreshToken !== undefined && typeof refreshToken !== 'string') return null
+  return { accessToken, refreshToken: refreshToken ?? '' }
 }
 
 function isSensor(item: unknown): item is SensorData {
@@ -142,7 +139,12 @@ export class GWMClient {
     try {
       const data = fs.readFileSync(this.getTokensPath(), 'utf8')
       const value: unknown = JSON.parse(data)
-      this.tokens = isAuthTokens(value) ? value : null
+      const pair = readTokenPair(value)
+      const expiresAt = isRecord(value) ? value.expiresAt : undefined
+      this.tokens =
+        pair && typeof expiresAt === 'number' && Number.isFinite(expiresAt)
+          ? { ...pair, expiresAt }
+          : null
     } catch {
       this.tokens = null
     }
@@ -204,18 +206,9 @@ export class GWMClient {
         },
       )
 
-      const data = isRecord(response.data) ? response.data.data : undefined
-      if (
-        isRecord(data) &&
-        typeof data.accessToken === 'string' &&
-        data.accessToken &&
-        (data.refreshToken === undefined || typeof data.refreshToken === 'string')
-      ) {
-        this.tokens = {
-          accessToken: data.accessToken,
-          refreshToken: data.refreshToken ?? '',
-          expiresAt: this.parseJwtExpiration(data.accessToken),
-        }
+      const pair = isRecord(response.data) ? readTokenPair(response.data.data) : null
+      if (pair) {
+        this.tokens = { ...pair, expiresAt: this.parseJwtExpiration(pair.accessToken) }
         this.saveTokens()
         this.log.info('Authentication successful')
         return true

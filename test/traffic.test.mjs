@@ -302,6 +302,16 @@ test('non-string credentials stop discovery before login', async (t) => {
   assert.match(lines.at(-1), /Missing required configuration/)
 })
 
+test('an unexpired cache from a login without a refresh token avoids another login', async (t) => {
+  const { dir, log, config, calls } = setup(t, [good])
+  const cached = { accessToken: 'test-token', expiresAt: Date.now() + 3600000 }
+  require('node:fs').writeFileSync(join(dir, 'gwm-tokens.json'), JSON.stringify(cached))
+  const client = new GWMClient(config, log, dir)
+  assert.equal((await client.getStatus())?.batteryLevel, 62)
+  assert.equal(client.getApiUsageStats().loginRequests, 0)
+  assert.equal(calls.length, 1)
+})
+
 test('a malformed token cache requires a fresh login', async (t) => {
   const { dir, log, config, calls } = setup(t, [login])
   const invalid = { accessToken: {}, refreshToken: 'test-refresh', expiresAt: Date.now() + 3600000 }
