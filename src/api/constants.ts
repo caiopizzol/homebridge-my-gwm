@@ -1,17 +1,18 @@
 export const API_ENDPOINTS = {
   login:
-    'https://br-front-service.gwmcloud.com/br-official-commerce/br-official-gateway/pc-api/api/v1.0/userAuth/loginAccount',
+    'https://loja.gwmmotors.com.br/brazil-official-commerce/brazil-official-gateway/pc-api/api/v1.0/userAuth/loginAccount',
   vehicle: 'https://br-app-gateway.gwmcloud.com/app-api/api/v1.0',
 } as const
 
 export const LOGIN_HEADERS = {
-  appid: '6',
+  appId: '6',
   brand: '6',
-  brandid: 'CCZ001',
+  brandId: 'CCZ001',
   country: 'BR',
-  devicetype: '0',
-  enterpriseid: 'CC01',
-  gwid: '',
+  deviceType: '0',
+  enterpriseId: 'CC01',
+  gwId: '',
+  'If-Modified-Since': '0',
   language: 'pt_BR',
   rs: '5',
   terminal: 'GW_PC_GWM',

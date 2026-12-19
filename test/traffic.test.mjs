@@ -22,6 +22,7 @@ function setup(t, responses) {
     rmSync(dir, { recursive: true, force: true })
   })
   const calls = []
+  const requests = []
   const lines = []
   const record = (...args) => lines.push(args.join(' '))
   const log = { debug: record, info: record, warn: record, error: record }
@@ -37,11 +38,12 @@ function setup(t, responses) {
   api.registerPlatformAccessories = () => {}
   axios.defaults.adapter = async (config) => {
     calls.push(config.url)
+    requests.push(config)
     const data = responses.shift()
     if (data instanceof Error) throw data
     return { data, status: 200, headers: {}, config }
   }
-  return { dir, calls, lines, log, config, api }
+  return { dir, calls, lines, log, config, api, requests }
 }
 
 const login = { data: { accessToken: 'test-token', refreshToken: 'test-refresh' } }
@@ -56,6 +58,69 @@ const good = {
   },
   message: 'veículo',
 }
+
+test('web login uses the saved device ID and isolates the vehicle certificate and tokens', async (t) => {
+  const { dir, log, config, requests } = setup(t, [{ ...login, code: '000000' }, good])
+  writeFileSync(join(dir, 'gwm-device-id.txt'), 'known-device')
+  writeFileSync(
+    join(dir, 'gwm-tokens.json'),
+    JSON.stringify({ accessToken: 'expired', refreshToken: 'old-refresh', expiresAt: 1 }),
+  )
+  const client = new GWMClient(config, log, dir)
+  assert.equal((await client.getStatus()).batteryLevel, 62)
+  const [web, vehicle] = requests
+  assert.equal(web.method, 'post')
+  assert.equal(
+    web.url,
+    'https://loja.gwmmotors.com.br/brazil-official-commerce/brazil-official-gateway/pc-api/api/v1.0/userAuth/loginAccount',
+  )
+  assert.deepEqual(JSON.parse(web.data), {
+    account: config.username,
+    password: require('md5')(config.password),
+    deviceId: 'known-device',
+  })
+  assert.equal(web.headers.has('accessToken'), false)
+  assert.equal(web.headers.has('refreshToken'), false)
+  assert.match(web.headers.get('request_no'), /^N\d+$/)
+  assert.equal(web.headers.get('If-Modified-Since'), '0')
+  assert.equal(web.httpsAgent.options.cert, undefined)
+  assert.equal(web.httpsAgent.options.key, undefined)
+  assert.ok(web.timeout > 0)
+  assert.ok(vehicle.httpsAgent.options.cert)
+  assert.ok(vehicle.httpsAgent.options.key)
+  assert.equal(vehicle.headers.get('accessToken'), login.data.accessToken)
+  assert.equal(vehicle.headers.get('refreshToken'), login.data.refreshToken)
+  for (const request of requests) {
+    assert.equal(request.httpsAgent.options.rejectUnauthorized, true)
+    assert.equal(request.maxRedirects, 0)
+  }
+})
+
+test('a rejected login preserves the expired session and stops before a vehicle read', async (t) => {
+  const { dir, log, config, calls, lines } = setup(t, [
+    { code: '308103', description: 'private response', data: login.data },
+  ])
+  const file = join(dir, 'gwm-tokens.json')
+  const expired = JSON.stringify({ accessToken: 'old', refreshToken: 'saved', expiresAt: 1 })
+  writeFileSync(file, expired)
+  const client = new GWMClient(config, log, dir)
+  assert.equal(await client.getStatus(), null)
+  assert.equal(calls.length, 1)
+  assert.equal(readFileSync(file, 'utf8'), expired)
+  assert.match(lines.join(' '), /308103/)
+  assert.doesNotMatch(lines.join(' '), /test-|private response|saved/)
+})
+
+test('a malformed login code is rejected without logging its contents', async (t) => {
+  const { dir, log, config, calls, lines } = setup(t, [
+    { code: '308103\nprivate response', data: login.data },
+  ])
+  const client = new GWMClient(config, log, dir)
+  assert.equal(await client.authenticate(), false)
+  assert.equal(calls.length, 1)
+  assert.match(lines.join(' '), /GWM code unknown/)
+  assert.doesNotMatch(lines.join(' '), /308103|private response|test-/)
+})
 
 function trafficReport(input, client, calls, lines, status, raw) {
   const { lastUpdated, ...readings } = status
