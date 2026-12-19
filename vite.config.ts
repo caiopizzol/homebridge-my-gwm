@@ -8,8 +8,14 @@ export default defineConfig({
     ignorePatterns: ['README.md', '.github/workflows/pullfrog.yml'],
   },
   lint: {
-    jsPlugins: [{ name: 'vite-plus', specifier: 'vite-plus/oxlint-plugin' }],
-    rules: { 'vite-plus/prefer-vite-plus-imports': 'error' },
+    jsPlugins: [
+      { name: 'vite-plus', specifier: 'vite-plus/oxlint-plugin' },
+      './lint/no-hand-copied-output.js',
+    ],
+    rules: {
+      'test-output/no-hand-copied-output': 'error',
+      'vite-plus/prefer-vite-plus-imports': 'error',
+    },
     options: { typeAware: true, typeCheck: true },
   },
   staged: {

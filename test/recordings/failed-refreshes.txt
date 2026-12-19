@@ -1,0 +1,160 @@
+{
+  "input": [
+    {
+      "data": {
+        "accessToken": "test-token",
+        "refreshToken": "test-refresh"
+      }
+    },
+    {
+      "data": {
+        "latitude": "12.345678",
+        "items": [
+          {
+            "code": "2013021",
+            "value": "62"
+          },
+          {
+            "code": 2101006,
+            "value": "31"
+          },
+          {
+            "code": 2101008,
+            "value": "29"
+          }
+        ]
+      },
+      "message": "veículo"
+    },
+    {
+      "data": {
+        "items": {}
+      }
+    },
+    {
+      "data": {
+        "items": []
+      }
+    },
+    {
+      "data": {
+        "items": [
+          null
+        ]
+      }
+    },
+    {
+      "data": {
+        "items": [
+          {
+            "code": null,
+            "value": null
+          }
+        ]
+      }
+    },
+    {
+      "data": {
+        "items": [
+          {
+            "code": 1,
+            "value": {}
+          }
+        ]
+      }
+    },
+    {
+      "data": {
+        "items": [
+          {
+            "code": {},
+            "value": "1"
+          }
+        ]
+      }
+    },
+    {
+      "data": {
+        "items": null
+      }
+    },
+    {
+      "data": {
+        "items": false
+      }
+    },
+    {
+      "error": "offline"
+    }
+  ],
+  "calls": [
+    "https://br-front-service.gwmcloud.com/br-official-commerce/br-official-gateway/pc-api/api/v1.0/userAuth/loginAccount",
+    "/vehicle/getLastStatus?vin=test-vin&flag=true",
+    "/vehicle/getLastStatus?vin=test-vin&flag=true",
+    "/vehicle/getLastStatus?vin=test-vin&flag=true",
+    "/vehicle/getLastStatus?vin=test-vin&flag=true",
+    "/vehicle/getLastStatus?vin=test-vin&flag=true",
+    "/vehicle/getLastStatus?vin=test-vin&flag=true",
+    "/vehicle/getLastStatus?vin=test-vin&flag=true",
+    "/vehicle/getLastStatus?vin=test-vin&flag=true",
+    "/vehicle/getLastStatus?vin=test-vin&flag=true",
+    "/vehicle/getLastStatus?vin=test-vin&flag=true"
+  ],
+  "lines": [
+    "Authenticating with GWM...",
+    "Authentication successful",
+    "GWM API usage: logins=1, status_requests=1, status_successes=1, status_failures=0, estimated_status_bytes=156, commands=0, command_successes=0, command_failures=0, command_results=0, previous_cache_age_s=unknown",
+    "No vehicle data in response",
+    "No vehicle data in response",
+    "No vehicle data in response",
+    "No vehicle data in response",
+    "No vehicle data in response",
+    "No vehicle data in response",
+    "No vehicle data in response",
+    "No vehicle data in response",
+    "Failed to get status: offline",
+    "GWM API usage: logins=1, status_requests=10, status_successes=1, status_failures=9, estimated_status_bytes=403, commands=0, command_successes=0, command_failures=0, command_results=0, previous_cache_age_s=5"
+  ],
+  "readings": {
+    "batteryLevel": 62,
+    "isCharging": false,
+    "windowFrontLeftClosed": false,
+    "windowFrontRightClosed": false,
+    "windowRearLeftClosed": false,
+    "windowRearRightClosed": false,
+    "sunroofClosed": false,
+    "latitude": 12.345678,
+    "evRange": 0,
+    "gasRange": 0,
+    "fuelLevel": 0,
+    "auxiliaryBattery": 0,
+    "odometer": 0,
+    "chargerConnected": false,
+    "tirePressures": {
+      "frontLeft": 0,
+      "frontRight": 0,
+      "rearLeft": 0,
+      "rearRight": 0
+    },
+    "tireTemperatures": {
+      "frontLeft": 0,
+      "frontRight": 31,
+      "rearLeft": 0,
+      "rearRight": 29
+    }
+  },
+  "usage": {
+    "loginRequests": 1,
+    "statusRequests": 10,
+    "statusSuccesses": 1,
+    "statusFailures": 9,
+    "statusResponseBytes": 403,
+    "commandRequests": 0,
+    "commandSuccesses": 0,
+    "commandFailures": 0,
+    "commandResultRequests": 0
+  },
+  "requestAgeMs": 0,
+  "successAgeMs": 5000,
+  "sampleAgeMs": 5000
+}
