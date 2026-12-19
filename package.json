@@ -23,10 +23,11 @@
   "scripts": {
     "build": "vp pack",
     "test": "pnpm run build && vp test --run",
+    "verify": "pnpm run check && pnpm run typecheck && pnpm run test",
     "watch": "vp pack --watch",
     "check": "sh scripts/check-suppressions.sh && sh scripts/check-markdown.sh && vp check --deny-warnings",
     "typecheck": "tsc --noEmit",
-    "precommit": "vp staged && pnpm run check && pnpm run typecheck && pnpm run build",
+    "precommit": "vp staged && pnpm run verify",
     "prepublishOnly": "pnpm run build",
     "prepare": "node scripts/check-dev-node.cjs && vp config --no-agent"
   },
