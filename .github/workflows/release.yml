@@ -9,6 +9,7 @@ on:
       - 'src/**'
       - 'certs/**'
       - 'package.json'
+      - 'config.schema.json'
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
       - 'tsconfig.json'
@@ -42,14 +43,8 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Check (lint + format)
-        run: pnpm run check
-
-      - name: Type check
-        run: pnpm run typecheck
-
-      - name: Build
-        run: pnpm run build
+      - name: Verify
+        run: pnpm run verify
 
       - name: Release
         env:
