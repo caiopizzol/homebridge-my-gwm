@@ -69,6 +69,7 @@ function readStatus(body: unknown): VehicleStatusResponse['data'] | null {
 
 const knownSensorCodes = new Set(Object.values(SENSOR_CODES).map(String))
 const loginAgent = new https.Agent({ rejectUnauthorized: true })
+const REQUEST_TIMEOUT_MS = 15_000
 
 export class GWMClient {
   private readonly config: GWMConfig
@@ -203,7 +204,7 @@ export class GWMClient {
           },
           httpsAgent: loginAgent,
           maxRedirects: 0,
-          timeout: 15_000,
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         },
       )
 
@@ -444,7 +445,7 @@ export class GWMClient {
       this.usage.commandRequests += 1
       const client = this.createApiClient()
       const response = await client.post<unknown>('/vehicle/T5/sendCmd', payload, {
-        signal: AbortSignal.timeout(15_000),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       })
 
       this.lastCommand = { seqNo, timestamp: Date.now() }

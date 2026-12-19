@@ -105,7 +105,7 @@ test('web login uses the saved device ID and isolates the vehicle certificate an
   assert.equal(web.headers.get('If-Modified-Since'), '0')
   assert.equal(web.httpsAgent.options.cert, undefined)
   assert.equal(web.httpsAgent.options.key, undefined)
-  assert.ok(web.timeout > 0)
+  assert.ok(web.signal instanceof AbortSignal)
   const options = vehicle.httpsAgent.options
   const chain = options.cert
     .toString()
@@ -341,6 +341,28 @@ test('a failed command request releases the controls without recording a sequenc
   assert.equal((await client.controlDoors('CLOSE')).result, true)
   assert.equal(requests.length, 3)
 })
+
+for (const phase of ['login', 'command']) {
+  test(`a ${phase} timeout releases the controls and ignores a late response`, async (t) => {
+    const pending = Promise.withResolvers()
+    const ok = { code: '000000' }
+    const responses =
+      phase === 'login' ? [pending.promise, login, ok] : [login, pending.promise, ok]
+    const { dir, log, config } = setup(t, responses)
+    const client = new GWMClient(config, log, dir)
+    if (phase === 'command') await client.authenticate()
+    const deadline = new AbortController()
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(deadline.signal)
+    const first = client.controlDoors('CLOSE')
+    await new Promise(setImmediate)
+    expect(timeout).toHaveBeenCalledExactlyOnceWith(15_000)
+    deadline.abort()
+    pending.resolve(phase === 'login' ? login : ok)
+    assert.equal((await first).result, false)
+    assert.equal(client.getLastSeqNo(), null)
+    assert.equal((await client.controlTrunk('CLOSE')).result, true)
+  })
+}
 
 test('legacy intervals remain valid in Homebridge', () => {
   const schema = require('../config.schema.json').schema.properties.refreshInterval
