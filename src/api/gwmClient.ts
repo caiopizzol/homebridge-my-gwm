@@ -63,6 +63,7 @@ function readStatus(body: unknown): VehicleStatusResponse['data'] | null {
 }
 
 const knownSensorCodes = new Set(Object.values(SENSOR_CODES).map(String))
+const loginAgent = new https.Agent({ rejectUnauthorized: true })
 
 export class GWMClient {
   private readonly config: GWMConfig
@@ -70,7 +71,7 @@ export class GWMClient {
   private readonly storagePath: string
   private tokens: AuthTokens | null = null
   private deviceId: string
-  private httpsAgent: https.Agent
+  private readonly vehicleAgent: https.Agent
   private lastCommand: LastCommand | null = null
   private cachedStatus: VehicleStatus | null = null
   private readonly usage: ApiUsageStats = {
@@ -90,7 +91,7 @@ export class GWMClient {
     this.log = log
     this.storagePath = storagePath
     this.deviceId = this.getOrCreateDeviceId()
-    this.httpsAgent = this.createHttpsAgent()
+    this.vehicleAgent = this.createVehicleAgent()
     this.loadTokens()
   }
 
@@ -110,24 +111,15 @@ export class GWMClient {
     return newId
   }
 
-  private createHttpsAgent(): https.Agent {
+  private createVehicleAgent(): https.Agent {
     const certsDir = path.join(__dirname, '..', '..', 'certs')
     try {
       const cert = fs.readFileSync(path.join(certsDir, 'gwm_general.cer'))
       const key = fs.readFileSync(path.join(certsDir, 'gwm_general.key'))
-      const ca = fs.readFileSync(path.join(certsDir, 'gwm_root.cer'))
-
-      return new https.Agent({
-        cert,
-        key,
-        ca,
-        rejectUnauthorized: false,
-        secureOptions: crypto.constants.SSL_OP_LEGACY_SERVER_CONNECT,
-        ciphers: 'DEFAULT:@SECLEVEL=0',
-      })
+      return new https.Agent({ cert, key, rejectUnauthorized: true })
     } catch (err) {
       this.log.warn('SSL certificates not found, using default agent:', err)
-      return new https.Agent({ rejectUnauthorized: false })
+      return new https.Agent({ rejectUnauthorized: true })
     }
   }
 
@@ -195,18 +187,27 @@ export class GWMClient {
         {
           account: this.config.username,
           password: md5(this.config.password),
-          deviceid: this.deviceId,
+          deviceId: this.deviceId,
         },
         {
           headers: {
             ...LOGIN_HEADERS,
             'Content-Type': 'application/json',
           },
-          httpsAgent: this.httpsAgent,
+          httpsAgent: loginAgent,
+          maxRedirects: 0,
+          timeout: 15_000,
         },
       )
 
-      const pair = isRecord(response.data) ? readTokenPair(response.data.data) : null
+      const body = response.data
+      if (isRecord(body) && body.code !== undefined && body.code !== '000000') {
+        const code =
+          typeof body.code === 'string' && /^\d{6}$/.test(body.code) ? body.code : 'unknown'
+        this.log.error('Authentication failed: GWM code ' + code)
+        return false
+      }
+      const pair = isRecord(body) ? readTokenPair(body.data) : null
       if (pair) {
         this.tokens = { ...pair, expiresAt: this.parseJwtExpiration(pair.accessToken) }
         this.saveTokens()
@@ -243,7 +244,8 @@ export class GWMClient {
     return axios.create({
       baseURL: API_ENDPOINTS.vehicle,
       headers: this.getAuthHeaders(),
-      httpsAgent: this.httpsAgent,
+      httpsAgent: this.vehicleAgent,
+      maxRedirects: 0,
     })
   }
 

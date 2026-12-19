@@ -1,6 +1,6 @@
 export const API_ENDPOINTS = {
   login:
-    'https://br-front-service.gwmcloud.com/br-official-commerce/br-official-gateway/pc-api/api/v1.0/userAuth/loginAccount',
+    'https://loja.gwmmotors.com.br/brazil-official-commerce/brazil-official-gateway/pc-api/api/v1.0/userAuth/loginAccount',
   vehicle: 'https://br-app-gateway.gwmcloud.com/app-api/api/v1.0',
 } as const
 
