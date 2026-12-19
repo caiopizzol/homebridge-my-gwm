@@ -266,6 +266,48 @@ test('a scheduled refresh and HomeKit lock share one sign-in after expiry', asyn
     assert.equal(request.headers.get('accessToken'), 'renewed')
 })
 
+for (const { reason, refusal } of [
+  {
+    reason: '308103',
+    refusal: { code: '308103', description: 'private challenge', data: login.data },
+  },
+  {
+    reason: 'HTTP 418',
+    refusal: Object.assign(new Error('private response'), { response: { status: 418 } }),
+  },
+]) {
+  test(reason + ' pauses sign-in after expiry until Homebridge restarts', async (t) => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    const { dir, log, config, api, calls, lines } = setup(t, [login, good, refusal, login, good])
+    const platform = new GWMPlatform(log, { ...config, refreshInterval: 3600 }, api)
+    await platform.discoverDevices()
+    const session = readFileSync(join(dir, 'gwm-tokens.json'), 'utf8')
+    const battery = platform.accessories
+      .get(api.hap.uuid.generate(config.vin + '-battery'))
+      .getService(api.hap.Service.HumiditySensor)
+      .getCharacteristic(api.hap.Characteristic.CurrentRelativeHumidity)
+    const door = platform.accessories
+      .get(api.hap.uuid.generate(config.vin + '-door-lock'))
+      .getService(api.hap.Service.LockMechanism)
+      .getCharacteristic(api.hap.Characteristic.LockTargetState)
+
+    await vi.advanceTimersByTimeAsync(3 * 3_600_000)
+    assert.equal(calls.length, 3)
+    assert.equal(await battery.handleGetRequest(), 62)
+    await assert.rejects(door.handleSetRequest(1))
+    assert.equal(calls.length, 3)
+    assert.equal(readFileSync(join(dir, 'gwm-tokens.json'), 'utf8'), session)
+    assert.equal(lines.filter((line) => line.includes(reason)).length, 1)
+    assert.match(lines.join(' '), /My GWM.*restart Homebridge/)
+    assert.doesNotMatch(lines.join(' '), /private|test-password|test-token|test-refresh/)
+
+    const restarted = new GWMPlatform(log, config, api)
+    await restarted.discoverDevices()
+    assert.equal(restarted.getVehicleStatus().batteryLevel, 62)
+    assert.equal(calls.length, 5)
+  })
+}
+
 test('a rejected login preserves the expired session and stops before a vehicle read', async (t) => {
   const { dir, log, config, calls, lines } = setup(t, [
     { code: '308103', description: 'private response', data: login.data },
