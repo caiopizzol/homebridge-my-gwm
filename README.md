@@ -24,7 +24,7 @@ A healthy child bridge can hide a failed login. Look for `Status polling started
 
 ## Development
 
-Use Node.js 24.11 or later in the 24.x series and the pnpm version pinned in `package.json`. Run `pnpm install --frozen-lockfile`, then `pnpm run check`, `pnpm run typecheck` and `pnpm test`. The tests load the plugin built by Vite+. Use `pnpm run watch` to rebuild as you edit.
+Use Node.js 24.11 or later in the 24.x series and the pnpm version pinned in `package.json`. Run `pnpm install --frozen-lockfile`. If `vp config` warns that your clone still uses Husky, migrate any custom hooks to `.vite-hooks/` and run `pnpm exec vp hooks enable --replace-husky` once. Then run `pnpm run check`, `pnpm run typecheck` and `pnpm test`. The tests load the plugin built by Vite+. Use `pnpm run watch` to rebuild as you edit.
 
 ## Credits
 
