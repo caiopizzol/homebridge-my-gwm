@@ -384,3 +384,64 @@ test('command responses expose only usable codes and messages', async (t) => {
   assert.equal(await client.getCommandResult(sequence), null)
   assert.deepEqual(await client.getCommandResult(sequence), result)
 })
+
+async function discoverServices(t, settings = {}) {
+  const items = [
+    { code: 2013021, value: '62' },
+    { code: 2013005, value: '83' },
+    { code: 2101001, value: '240' },
+    { code: 2202001, value: '0' },
+  ]
+  const { api, log, config } = setup(t, [login, { data: { items } }])
+  const platform = new GWMPlatform(log, { ...config, ...settings }, api)
+  vi.spyOn(global, 'setInterval').mockImplementation(() => {})
+  await platform.discoverDevices()
+  const accessories = [...platform.accessories.values()]
+  assert.equal(accessories.length, 23)
+  const sensor = (name, service, characteristic) => {
+    const accessory = accessories.find((entry) => entry.displayName === 'GWM ' + name)
+    return accessory
+      .getService(api.hap.Service[service])
+      .getCharacteristic(api.hap.Characteristic[characteristic])
+  }
+  return { sensor, Characteristic: api.hap.Characteristic }
+}
+
+test('HomeKit reports each battery percentage through its humidity sensor', async (t) => {
+  const { sensor } = await discoverServices(t)
+  const battery = sensor('Battery', 'HumiditySensor', 'CurrentRelativeHumidity')
+  const auxiliary = sensor('12V Battery', 'HumiditySensor', 'CurrentRelativeHumidity')
+  assert.equal(await battery.handleGetRequest(), 62)
+  assert.equal(await auxiliary.handleGetRequest(), 83)
+})
+
+test('the cooling-only A/C displays the selected target as the current temperature', async (t) => {
+  const { sensor, Characteristic } = await discoverServices(t, { acTemperature: 23 })
+  const ac = (name) => sensor('Air Conditioner', 'HeaterCooler', name)
+  const mode = ac('TargetHeaterCoolerState')
+  const { COOL } = Characteristic.TargetHeaterCoolerState
+  assert.deepEqual(mode.props.validValues, [COOL])
+  assert.equal(await mode.handleGetRequest(), COOL)
+  const current = ac('CurrentTemperature')
+  const target = ac('CoolingThresholdTemperature')
+  assert.equal(await current.handleGetRequest(), 23)
+  assert.equal(await target.handleGetRequest(), 23)
+  await target.handleSetRequest(19)
+  assert.equal(current.value, 19)
+  assert.equal(await current.handleGetRequest(), 19)
+  assert.equal(await target.handleGetRequest(), 19)
+})
+
+for (const [unit, reading] of [
+  [undefined, 34.8],
+  ['psi', 34.8],
+  ['kPa', 240],
+  ['bar', 2.4],
+  ['invalid', 34.8],
+]) {
+  test(`HomeKit displays 240 kPa as ${reading} with tirePressureUnit ${unit}`, async (t) => {
+    const { sensor } = await discoverServices(t, { tirePressureUnit: unit })
+    const pressure = sensor('Front Left Tire Pressure', 'LightSensor', 'CurrentAmbientLightLevel')
+    assert.equal(await pressure.handleGetRequest(), reading)
+  })
+}
