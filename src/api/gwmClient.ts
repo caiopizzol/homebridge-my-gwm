@@ -77,6 +77,7 @@ export class GWMClient {
   private tokens: AuthTokens | null = null
   private deviceId: string
   private readonly vehicleAgent: https.Agent
+  private commandPending = false
   private lastCommand: LastCommand | null = null
   private cachedStatus: VehicleStatus | null = null
   private readonly usage: ApiUsageStats = {
@@ -367,13 +368,6 @@ export class GWMClient {
     return (await this.requestStatus())?.data ?? null
   }
 
-  private canSendCommand(): boolean {
-    if (!this.lastCommand) {
-      return true
-    }
-    return Date.now() - this.lastCommand.timestamp >= COMMAND_TIMEOUT_MS
-  }
-
   async getCommandResult(
     seqNo: string,
   ): Promise<{ remoteType: string; resultCode: string } | null> {
@@ -412,14 +406,15 @@ export class GWMClient {
     serviceCode: string,
     instructions: Record<string, unknown>,
   ): Promise<CommandResult> {
-    if (!(await this.authenticate())) {
-      return { result: false, message: 'Authentication failed' }
+    if (this.commandPending) {
+      return { result: false, message: 'A vehicle command is already in progress' }
     }
 
-    if (!this.canSendCommand()) {
-      const waitTime = Math.ceil(
-        (COMMAND_TIMEOUT_MS - (Date.now() - (this.lastCommand?.timestamp ?? 0))) / 1000,
-      )
+    const remaining = this.lastCommand
+      ? this.lastCommand.timestamp + COMMAND_TIMEOUT_MS - Date.now()
+      : 0
+    if (remaining > 0) {
+      const waitTime = Math.ceil(remaining / 1000)
       this.log.warn(`Command rate limited, wait ${waitTime}s`)
       return {
         result: false,
@@ -427,23 +422,30 @@ export class GWMClient {
       }
     }
 
-    const seqNo = `${crypto.randomUUID().replace(/-/g, '')}1234`
-
-    const payload = {
-      instructions: {
-        [serviceCode]: instructions,
-      },
-      remoteType: 0,
-      securityPassword: md5(this.config.pin),
-      seqNo,
-      type: 2,
-      vin: this.config.vin,
-    }
-
+    this.commandPending = true
     try {
+      if (!(await this.authenticate())) {
+        return { result: false, message: 'Authentication failed' }
+      }
+
+      const seqNo = `${crypto.randomUUID().replace(/-/g, '')}1234`
+
+      const payload = {
+        instructions: {
+          [serviceCode]: instructions,
+        },
+        remoteType: 0,
+        securityPassword: md5(this.config.pin),
+        seqNo,
+        type: 2,
+        vin: this.config.vin,
+      }
+
       this.usage.commandRequests += 1
       const client = this.createApiClient()
-      const response = await client.post<unknown>('/vehicle/T5/sendCmd', payload)
+      const response = await client.post<unknown>('/vehicle/T5/sendCmd', payload, {
+        signal: AbortSignal.timeout(15_000),
+      })
 
       this.lastCommand = { seqNo, timestamp: Date.now() }
 
@@ -463,6 +465,8 @@ export class GWMClient {
       this.usage.commandFailures += 1
       this.logRequestError('Command failed', err)
       return { result: false, message: 'Command failed' }
+    } finally {
+      this.commandPending = false
     }
   }
 

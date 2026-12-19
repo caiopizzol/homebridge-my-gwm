@@ -59,7 +59,7 @@ function setup(t, responses) {
   axios.defaults.adapter = async (config) => {
     calls.push(config.url)
     requests.push(config)
-    const data = responses.shift()
+    const data = await responses.shift()
     if (data instanceof Error) throw data
     return { data, status: 200, headers: {}, config }
   }
@@ -295,6 +295,51 @@ test('a command rejected by the local cooldown produces no cloud request', async
   assert.equal(usage.commandSuccesses, 1)
   assert.equal(usage.commandResultRequests, 1)
   assert.equal(calls.length, 3)
+})
+
+test('a pending vehicle command blocks other controls until 60 seconds after its response', async (t) => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  const pending = Promise.withResolvers()
+  const ok = { code: '000000' }
+  const { dir, calls, log, config } = setup(t, [login, pending.promise, ok])
+  const client = new GWMClient(config, log, dir)
+  const first = client.controlDoors('CLOSE')
+  await new Promise(setImmediate)
+  assert.equal(calls.length, 2)
+  assert.equal((await client.controlTrunk('OPEN')).result, false)
+  assert.equal(client.getLastSeqNo(), null)
+  assert.equal(calls.length, 2)
+  vi.setSystemTime(Date.now() + 5000)
+  pending.resolve(ok)
+  assert.equal((await first).result, true)
+  vi.setSystemTime(Date.now() + 59999)
+  assert.equal((await client.controlAC('ON')).result, false)
+  assert.equal(calls.length, 2)
+  vi.setSystemTime(Date.now() + 1)
+  assert.equal((await client.controlAC('ON')).result, true)
+  assert.equal(calls.length, 3)
+})
+
+test('concurrent controls share one attempt and failed login allows retry', async (t) => {
+  const { dir, calls, log, config } = setup(t, [new Error('offline'), login, { code: '000000' }])
+  const client = new GWMClient(config, log, dir)
+  const results = await Promise.all([client.controlDoors('CLOSE'), client.controlAC('OFF')])
+  assert.deepEqual(
+    results.map((command) => command.result),
+    [false, false],
+  )
+  assert.equal(calls.length, 1)
+  assert.equal(client.getLastSeqNo(), null)
+  assert.equal((await client.controlDoors('CLOSE')).result, true)
+})
+
+test('a failed command request releases the controls without recording a sequence number', async (t) => {
+  const { dir, log, config, requests } = setup(t, [login, new Error('offline'), { code: '000000' }])
+  const client = new GWMClient(config, log, dir)
+  assert.equal((await client.controlTrunk('CLOSE')).result, false)
+  assert.equal(client.getLastSeqNo(), null)
+  assert.equal((await client.controlDoors('CLOSE')).result, true)
+  assert.equal(requests.length, 3)
 })
 
 test('legacy intervals remain valid in Homebridge', () => {
