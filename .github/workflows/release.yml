@@ -10,7 +10,9 @@ on:
       - 'certs/**'
       - 'package.json'
       - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
       - 'tsconfig.json'
+      - 'vite.config.ts'
       - 'README.md'
 
 jobs:
