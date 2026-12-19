@@ -24,7 +24,7 @@ For manual setup, add a [platform entry](https://github.com/caiopizzol/homebridg
 | Tire pressure          | Light level (lux)   | psi (default), kPa or bar |
 | A/C temperature        | Current temperature | Cooling target            |
 
-Homebridge checks vehicle status every 15 minutes by default (5 minutes minimum). Home keeps the last reading if a check fails. GWM code **607012** pauses checks for an hour or until GWM accepts a command or the plugin restarts. For **HTTP 418**, pause retries and verify access in My GWM before restarting Homebridge.
+Homebridge checks vehicle status every 15 minutes by default (5 minutes minimum). Home keeps the last reading if a check fails. GWM code **607012** pauses checks for an hour or until GWM accepts a command or the plugin restarts. If sign-in returns **308103** or **HTTP 418**, the plugin stops trying to sign in. Check access in My GWM, complete any verification it offers, then restart Homebridge to retry.
 
 **Wait 60 seconds between commands.** Homebridge checks again a minute after My GWM accepts a command. For safety, verify the result at the car.
 
