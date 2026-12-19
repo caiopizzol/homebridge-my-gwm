@@ -6,7 +6,7 @@ afterEach(() => {
   vi.useRealTimers()
 })
 const assert = require('node:assert/strict')
-const { mkdtempSync, rmSync } = require('node:fs')
+const { mkdtempSync, readFileSync, rmSync, writeFileSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 const axios = require('axios')
@@ -293,3 +293,94 @@ for (const [outcome, response] of Object.entries({ failed: new Error('offline'),
     assert.equal(calls.length, 4)
   })
 }
+
+test('a numeric PIN stops discovery and prompts for a quoted string before login', async (t) => {
+  const { log, config, api, calls, lines } = setup(t, [])
+  const platform = new GWMPlatform(log, { ...config, pin: 1234 }, api)
+  await platform.discoverDevices()
+  assert.equal(calls.length, 0)
+  assert.match(lines.at(-1), /PIN.*quoted string/)
+  assert.doesNotMatch(lines.join(' '), /1234/)
+})
+
+test('login accepts a null refresh token and caches it as an empty string', async (t) => {
+  const { dir, log, config } = setup(t, [
+    { data: { accessToken: 'test-token', refreshToken: null } },
+    good,
+  ])
+  const client = new GWMClient(config, log, dir)
+  assert.equal((await client.getStatus())?.batteryLevel, 62)
+  const cached = JSON.parse(readFileSync(join(dir, 'gwm-tokens.json'), 'utf8'))
+  assert.equal(cached.refreshToken, '')
+})
+
+for (const refreshToken of [undefined, null]) {
+  test(`an unexpired cache with refreshToken ${refreshToken} avoids another login`, async (t) => {
+    const { dir, log, config, calls } = setup(t, [good])
+    const cached = { accessToken: 'test-token', refreshToken, expiresAt: Date.now() + 3600000 }
+    writeFileSync(join(dir, 'gwm-tokens.json'), JSON.stringify(cached))
+    const client = new GWMClient(config, log, dir)
+    assert.equal((await client.getStatus())?.batteryLevel, 62)
+    assert.equal(client.getApiUsageStats().loginRequests, 0)
+    assert.equal(calls.length, 1)
+  })
+}
+
+test('a malformed token cache requires a fresh login', async (t) => {
+  const { dir, log, config, calls } = setup(t, [login])
+  const invalid = { accessToken: {}, refreshToken: 'test-refresh', expiresAt: Date.now() + 3600000 }
+  writeFileSync(join(dir, 'gwm-tokens.json'), JSON.stringify(invalid))
+  assert.equal(await new GWMClient(config, log, dir).authenticate(), true)
+  assert.equal(calls.length, 1)
+  assert.equal(await new GWMClient(config, log, dir).authenticate(), true)
+  assert.equal(calls.length, 1)
+})
+
+for (const data of [
+  { accessToken: 123 },
+  { accessToken: 'test-token', refreshToken: 0 },
+  { accessToken: 'test-token', refreshToken: false },
+  { accessToken: 'test-token', refreshToken: {} },
+  { accessToken: 'test-token', refreshToken: [] },
+]) {
+  test(`invalid login data ${JSON.stringify(data)} cannot authorize a status request`, async (t) => {
+    const { dir, log, config, calls } = setup(t, [{ data }])
+    const client = new GWMClient(config, log, dir)
+    assert.equal(await client.getStatus(), null)
+    assert.equal(calls.length, 1)
+  })
+}
+
+test('missing token expiration falls back to one hour with a one-minute renewal window', async (t) => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  const { dir, log, config, calls } = setup(t, [
+    { data: { accessToken: 'header.e30.signature' } },
+    login,
+  ])
+  const client = new GWMClient(config, log, dir)
+  assert.equal(await client.authenticate(), true)
+  vi.setSystemTime(Date.now() + 59 * 60000 - 1)
+  assert.equal(await client.authenticate(), true)
+  assert.equal(calls.length, 1)
+  vi.setSystemTime(Date.now() + 1)
+  assert.equal(await client.authenticate(), true)
+  assert.equal(calls.length, 2)
+})
+
+test('command responses expose only usable codes and messages', async (t) => {
+  const result = { remoteType: '0', resultCode: '1' }
+  const { dir, log, config } = setup(t, [
+    login,
+    { code: [], description: {} },
+    { data: [{ remoteType: '0' }] },
+    { data: [result] },
+  ])
+  const client = new GWMClient(config, log, dir)
+  const command = await client.controlDoors('CLOSE')
+  assert.equal(command.result, false)
+  assert.equal(command.message, 'Unknown error')
+  assert.equal(command.code, undefined)
+  const sequence = client.getLastSeqNo()
+  assert.equal(await client.getCommandResult(sequence), null)
+  assert.deepEqual(await client.getCommandResult(sequence), result)
+})

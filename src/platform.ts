@@ -21,7 +21,7 @@ import { TireTemperatureAccessory } from './accessories/tireTemperature.js'
 import { TrunkAccessory } from './accessories/trunk.js'
 import { WindowSensorAccessory } from './accessories/windowSensor.js'
 import { GWMClient } from './api/gwmClient.js'
-import type { GWMConfig, VehicleStatus } from './api/types.js'
+import type { GWMConfig, TirePressureUnit, VehicleStatus } from './api/types.js'
 import { PLATFORM_NAME, PLUGIN_NAME } from './settings.js'
 
 type ControlState = 'doorLocked' | 'trunkClosed' | 'acOn'
@@ -31,21 +31,47 @@ const DEFAULT_REFRESH_INTERVAL_SECONDS = 900
 const MIN_REFRESH_INTERVAL_SECONDS = 300
 const MAX_REFRESH_INTERVAL_SECONDS = 2_147_483
 
+function text(value: unknown): string {
+  return typeof value === 'string' ? value : ''
+}
+
+function finite(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined
+}
+
+type PlatformSettings = GWMConfig & { tirePressureUnit: TirePressureUnit }
+
+function readConfig(input: Record<string, unknown>): PlatformSettings {
+  const unit = input.tirePressureUnit
+  return {
+    username: text(input.username),
+    password: text(input.password),
+    vin: text(input.vin),
+    pin: text(input.pin),
+    refreshInterval: finite(input.refreshInterval),
+    acTemperature: finite(input.acTemperature),
+    acDuration: finite(input.acDuration),
+    tirePressureUnit: unit === 'kPa' || unit === 'bar' ? unit : 'psi',
+  }
+}
+
 export class GWMPlatform implements DynamicPlatformPlugin {
   public readonly Service: typeof Service
   public readonly Characteristic: typeof Characteristic
 
   public readonly accessories: Map<string, PlatformAccessory> = new Map()
-  public client!: GWMClient
+  public client?: GWMClient
+  public readonly config: PlatformSettings
   private vehicleStatus: VehicleStatus | null = null
   private commandRefresh?: NodeJS.Timeout
   private readonly controlListeners = new Map<ControlState, () => void>()
 
   constructor(
     public readonly log: Logger,
-    public readonly config: PlatformConfig,
+    config: PlatformConfig,
     public readonly api: API,
   ) {
+    this.config = readConfig(config)
     this.Service = api.hap.Service
     this.Characteristic = api.hap.Characteristic
 
@@ -57,27 +83,18 @@ export class GWMPlatform implements DynamicPlatformPlugin {
     })
   }
 
+  getClient(): GWMClient {
+    if (!this.client) throw new Error('GWM client is not initialized')
+    return this.client
+  }
+
   configureAccessory(accessory: PlatformAccessory): void {
     this.log.info('Loading accessory from cache:', accessory.displayName)
     this.accessories.set(accessory.UUID, accessory)
   }
 
-  private getGWMConfig(): GWMConfig {
-    return {
-      username: this.config.username as string,
-      password: this.config.password as string,
-      vin: this.config.vin as string,
-      pin: this.config.pin as string,
-      acTemperature: (this.config.acTemperature as number) ?? 22,
-    }
-  }
-
   private getRefreshInterval(): number {
-    const configured = this.config.refreshInterval
-    if (typeof configured !== 'number' || !Number.isFinite(configured)) {
-      return DEFAULT_REFRESH_INTERVAL_SECONDS
-    }
-
+    const configured = this.config.refreshInterval ?? DEFAULT_REFRESH_INTERVAL_SECONDS
     const floored = Math.floor(configured)
     if (floored < MIN_REFRESH_INTERVAL_SECONDS) {
       this.log.warn(
@@ -89,20 +106,23 @@ export class GWMPlatform implements DynamicPlatformPlugin {
   }
 
   getACTemperature(): number {
-    return (this.config.acTemperature as number) ?? 22
+    return this.config.acTemperature ?? 22
   }
 
   getACDuration(): number {
-    return (this.config.acDuration as number) ?? 15
+    return this.config.acDuration ?? 15
   }
 
   async discoverDevices(): Promise<void> {
-    const gwmConfig = this.getGWMConfig()
+    const gwmConfig = this.config
 
-    if (!gwmConfig.username || !gwmConfig.password || !gwmConfig.vin || !gwmConfig.pin) {
-      this.log.error(
-        'Missing required configuration. Please configure username, password, VIN, and PIN.',
-      )
+    if (!gwmConfig.username || !gwmConfig.password || !gwmConfig.vin) {
+      this.log.error('Set username, password, and VIN to non-empty strings in config.json.')
+      return
+    }
+
+    if (!gwmConfig.pin) {
+      this.log.error('Set the PIN to a non-empty quoted string in config.json.')
       return
     }
 
@@ -231,7 +251,7 @@ export class GWMPlatform implements DynamicPlatformPlugin {
 
   private async refreshStatus(): Promise<void> {
     try {
-      const status = await this.client.getStatus()
+      const status = await this.client?.getStatus()
       if (!status || status === this.vehicleStatus) return
       this.vehicleStatus = status
       for (const [key, notify] of this.controlListeners) {

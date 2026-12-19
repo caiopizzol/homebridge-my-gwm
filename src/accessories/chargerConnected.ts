@@ -12,10 +12,7 @@ export class ChargerConnectedAccessory {
       .getService(this.platform.Service.AccessoryInformation)
       ?.setCharacteristic(this.platform.Characteristic.Manufacturer, 'GWM')
       .setCharacteristic(this.platform.Characteristic.Model, 'Charger Connection')
-      .setCharacteristic(
-        this.platform.Characteristic.SerialNumber,
-        this.platform.config.vin as string,
-      )
+      .setCharacteristic(this.platform.Characteristic.SerialNumber, this.platform.config.vin)
 
     this.service =
       this.accessory.getService(this.platform.Service.ContactSensor) ??

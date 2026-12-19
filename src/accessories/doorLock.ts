@@ -12,10 +12,7 @@ export class DoorLockAccessory {
       .getService(this.platform.Service.AccessoryInformation)
       ?.setCharacteristic(this.platform.Characteristic.Manufacturer, 'GWM')
       .setCharacteristic(this.platform.Characteristic.Model, 'Vehicle Door Lock')
-      .setCharacteristic(
-        this.platform.Characteristic.SerialNumber,
-        this.platform.config.vin as string,
-      )
+      .setCharacteristic(this.platform.Characteristic.SerialNumber, this.platform.config.vin)
 
     this.service =
       this.accessory.getService(this.platform.Service.LockMechanism) ??
@@ -56,7 +53,7 @@ export class DoorLockAccessory {
 
     this.platform.log.info(`Setting door lock to: ${shouldLock ? 'LOCKED' : 'UNLOCKED'}`)
 
-    const result = await this.platform.client.controlDoors(shouldLock ? 'CLOSE' : 'OPEN')
+    const result = await this.platform.getClient().controlDoors(shouldLock ? 'CLOSE' : 'OPEN')
 
     if (!result.result) {
       this.platform.log.error('Failed to control doors:', result.message)

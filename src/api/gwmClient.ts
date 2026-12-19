@@ -27,6 +27,41 @@ import type {
   VehicleStatusResponse,
 } from './types.js'
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function readTokenPair(value: unknown): Pick<AuthTokens, 'accessToken' | 'refreshToken'> | null {
+  if (!isRecord(value)) return null
+  const { accessToken, refreshToken } = value
+  if (typeof accessToken !== 'string' || !accessToken) return null
+  if (refreshToken != null && typeof refreshToken !== 'string') return null
+  return { accessToken, refreshToken: refreshToken ?? '' }
+}
+
+function isSensor(item: unknown): item is SensorData {
+  return (
+    isRecord(item) &&
+    (typeof item.code === 'number' || typeof item.code === 'string') &&
+    typeof item.value === 'string'
+  )
+}
+
+function readStatus(body: unknown): VehicleStatusResponse['data'] | null {
+  if (!isRecord(body) || !isRecord(body.data)) return null
+  const { items, latitude, longitude, hyEngSts, ...extra } = body.data
+  if (!Array.isArray(items)) return null
+  const valid = items.filter(isSensor)
+  if (!valid.some((item) => knownSensorCodes.has(String(item.code)))) return null
+  return {
+    ...extra,
+    ...(typeof latitude === 'string' && { latitude }),
+    ...(typeof longitude === 'string' && { longitude }),
+    ...(typeof hyEngSts === 'string' && { hyEngSts }),
+    items: valid,
+  }
+}
+
 const knownSensorCodes = new Set(Object.values(SENSOR_CODES).map(String))
 
 export class GWMClient {
@@ -103,7 +138,13 @@ export class GWMClient {
   private loadTokens(): void {
     try {
       const data = fs.readFileSync(this.getTokensPath(), 'utf8')
-      this.tokens = JSON.parse(data)
+      const value: unknown = JSON.parse(data)
+      const pair = readTokenPair(value)
+      const expiresAt = isRecord(value) ? value.expiresAt : undefined
+      this.tokens =
+        pair && typeof expiresAt === 'number' && Number.isFinite(expiresAt)
+          ? { ...pair, expiresAt }
+          : null
     } catch {
       this.tokens = null
     }
@@ -127,12 +168,16 @@ export class GWMClient {
   }
 
   private parseJwtExpiration(token: string): number {
+    const fallback = Date.now() + 3_600_000
+    const payload = token.split('.')[1]
+    if (!payload) return fallback
     try {
-      const payload = token.split('.')[1]
-      const decoded = JSON.parse(Buffer.from(payload, 'base64').toString())
-      return decoded.exp * 1000
+      const decoded: unknown = JSON.parse(Buffer.from(payload, 'base64url').toString())
+      if (!isRecord(decoded) || typeof decoded.exp !== 'number') return fallback
+      const expiresAt = decoded.exp * 1000
+      return Number.isFinite(expiresAt) ? expiresAt : fallback
     } catch {
-      return Date.now() + 3600000
+      return fallback
     }
   }
 
@@ -145,7 +190,7 @@ export class GWMClient {
     this.usage.loginRequests += 1
 
     try {
-      const response = await axios.post(
+      const response = await axios.post<unknown>(
         API_ENDPOINTS.login,
         {
           account: this.config.username,
@@ -161,12 +206,9 @@ export class GWMClient {
         },
       )
 
-      if (response.data?.data?.accessToken) {
-        this.tokens = {
-          accessToken: response.data.data.accessToken,
-          refreshToken: response.data.data.refreshToken,
-          expiresAt: this.parseJwtExpiration(response.data.data.accessToken),
-        }
+      const pair = isRecord(response.data) ? readTokenPair(response.data.data) : null
+      if (pair) {
+        this.tokens = { ...pair, expiresAt: this.parseJwtExpiration(pair.accessToken) }
         this.saveTokens()
         this.log.info('Authentication successful')
         return true
@@ -175,13 +217,16 @@ export class GWMClient {
       this.log.error('Authentication failed: No token in response')
       return false
     } catch (err: unknown) {
-      const axiosErr = err as { response?: { status?: number; data?: unknown }; message?: string }
-      if (axiosErr.response) {
-        this.log.error(`Authentication failed: ${axiosErr.response.status}`)
-      } else {
-        this.log.error('Authentication failed:', axiosErr.message)
-      }
+      this.logRequestError('Authentication failed', err)
       return false
+    }
+  }
+
+  private logRequestError(message: string, error: unknown): void {
+    if (isRecord(error) && isRecord(error.response) && typeof error.response.status === 'number') {
+      this.log.error(message + ': ' + error.response.status)
+    } else {
+      this.log.error(message + ':', error instanceof Error ? error.message : 'Unknown error')
     }
   }
 
@@ -210,7 +255,7 @@ export class GWMClient {
     this.usage.lastStatusRequestAt = new Date()
     try {
       const client = this.createApiClient()
-      const response = await client.get<VehicleStatusResponse>(
+      const response = await client.get<unknown>(
         `/vehicle/getLastStatus?vin=${this.config.vin}&flag=true`,
       )
       const body = response.data
@@ -218,32 +263,18 @@ export class GWMClient {
         const serialized = typeof body === 'string' ? body : JSON.stringify(body)
         if (serialized) this.usage.statusResponseBytes += Buffer.byteLength(serialized, 'utf8')
       }
-      const items: unknown = response.data?.data?.items
-      const validItems = Array.isArray(items)
-        ? items.filter(
-            (item): item is SensorData =>
-              item !== null &&
-              typeof item === 'object' &&
-              (typeof item.code === 'number' || typeof item.code === 'string') &&
-              typeof item.value === 'string',
-          )
-        : []
-      if (!validItems.some((item) => knownSensorCodes.has(String(item.code)))) {
+      const data = readStatus(body)
+      if (!data) {
         this.usage.statusFailures += 1
         this.log.warn('No vehicle data in response')
         return null
       }
       this.usage.statusSuccesses += 1
       this.usage.lastStatusSuccessAt = new Date()
-      return {
-        ...response.data,
-        data: { ...response.data.data, items: validItems },
-      }
+      return { data }
     } catch (err: unknown) {
       this.usage.statusFailures += 1
-      const axiosErr = err as { response?: { status?: number }; message?: string }
-      if (axiosErr.response) this.log.error(`Failed to get status: ${axiosErr.response.status}`)
-      else this.log.error('Failed to get status:', axiosErr.message)
+      this.logRequestError('Failed to get status', err)
       return null
     } finally {
       this.logUsageSummary()
@@ -331,15 +362,18 @@ export class GWMClient {
     try {
       this.usage.commandResultRequests += 1
       const client = this.createApiClient()
-      const response = await client.get(
+      const response = await client.get<unknown>(
         `/vehicle/getRemoteCtrlResultT5?seqNo=${seqNo}&vin=${this.config.vin}`,
       )
 
-      if (response.data?.data?.[0]) {
-        return {
-          remoteType: response.data.data[0].remoteType,
-          resultCode: response.data.data[0].resultCode,
-        }
+      const results = isRecord(response.data) ? response.data.data : undefined
+      const result: unknown = Array.isArray(results) ? results[0] : undefined
+      if (
+        isRecord(result) &&
+        typeof result.remoteType === 'string' &&
+        typeof result.resultCode === 'string'
+      ) {
+        return { remoteType: result.remoteType, resultCode: result.resultCode }
       }
       return null
     } catch {
@@ -387,31 +421,25 @@ export class GWMClient {
     try {
       this.usage.commandRequests += 1
       const client = this.createApiClient()
-      const response = await client.post('/vehicle/T5/sendCmd', payload)
+      const response = await client.post<unknown>('/vehicle/T5/sendCmd', payload)
 
       this.lastCommand = { seqNo, timestamp: Date.now() }
 
-      if (response.data?.code === '000000') {
+      const data = isRecord(response.data) ? response.data : {}
+      const code = typeof data.code === 'string' ? data.code : undefined
+      if (code === '000000') {
         this.usage.commandSuccesses += 1
         this.log.info('Command executed successfully')
         return { result: true, message: 'Command sent' }
       }
 
-      this.log.warn(`Command failed: ${response.data?.description || 'Unknown error'}`)
+      const message = typeof data.description === 'string' ? data.description : 'Unknown error'
+      this.log.warn('Command failed: ' + (message || 'Unknown error'))
       this.usage.commandFailures += 1
-      return {
-        result: false,
-        message: response.data?.description ?? 'Unknown error',
-        code: response.data?.code,
-      }
+      return { result: false, message, code }
     } catch (err: unknown) {
       this.usage.commandFailures += 1
-      const axiosErr = err as { response?: { status?: number; data?: unknown }; message?: string }
-      if (axiosErr.response) {
-        this.log.error(`Command failed: ${axiosErr.response.status}`)
-      } else {
-        this.log.error('Command failed:', axiosErr.message)
-      }
+      this.logRequestError('Command failed', err)
       return { result: false, message: 'Command failed' }
     }
   }

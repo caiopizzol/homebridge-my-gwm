@@ -12,10 +12,7 @@ export class TrunkAccessory {
       .getService(this.platform.Service.AccessoryInformation)
       ?.setCharacteristic(this.platform.Characteristic.Manufacturer, 'GWM')
       .setCharacteristic(this.platform.Characteristic.Model, 'Vehicle Trunk')
-      .setCharacteristic(
-        this.platform.Characteristic.SerialNumber,
-        this.platform.config.vin as string,
-      )
+      .setCharacteristic(this.platform.Characteristic.SerialNumber, this.platform.config.vin)
 
     this.service =
       this.accessory.getService(this.platform.Service.LockMechanism) ??
@@ -56,7 +53,7 @@ export class TrunkAccessory {
 
     this.platform.log.info(`Setting trunk to: ${shouldClose ? 'CLOSED' : 'OPEN'}`)
 
-    const result = await this.platform.client.controlTrunk(shouldClose ? 'CLOSE' : 'OPEN')
+    const result = await this.platform.getClient().controlTrunk(shouldClose ? 'CLOSE' : 'OPEN')
 
     if (!result.result) {
       this.platform.log.error('Failed to control trunk:', result.message)
