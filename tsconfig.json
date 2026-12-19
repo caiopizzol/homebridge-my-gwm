@@ -1,5 +1,7 @@
 {
   "compilerOptions": {
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
     "target": "ES2022",
     "module": "NodeNext",
     "moduleResolution": "NodeNext",

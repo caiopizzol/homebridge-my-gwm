@@ -293,3 +293,62 @@ for (const [outcome, response] of Object.entries({ failed: new Error('offline'),
     assert.equal(calls.length, 4)
   })
 }
+
+test('non-string credentials stop discovery before login', async (t) => {
+  const { log, config, api, calls, lines } = setup(t, [])
+  const platform = new GWMPlatform(log, { ...config, pin: 1234 }, api)
+  await platform.discoverDevices()
+  assert.equal(calls.length, 0)
+  assert.match(lines.at(-1), /Missing required configuration/)
+})
+
+test('a malformed token cache requires a fresh login', async (t) => {
+  const { dir, log, config, calls } = setup(t, [login])
+  const invalid = { accessToken: {}, refreshToken: 'test-refresh', expiresAt: Date.now() + 3600000 }
+  require('node:fs').writeFileSync(join(dir, 'gwm-tokens.json'), JSON.stringify(invalid))
+  assert.equal(await new GWMClient(config, log, dir).authenticate(), true)
+  assert.equal(calls.length, 1)
+  assert.equal(await new GWMClient(config, log, dir).authenticate(), true)
+  assert.equal(calls.length, 1)
+})
+
+test('invalid login data cannot authorize a status request', async (t) => {
+  const { dir, log, config, calls } = setup(t, [{ data: { accessToken: 123 } }])
+  const client = new GWMClient(config, log, dir)
+  assert.equal(await client.getStatus(), null)
+  assert.equal(calls.length, 1)
+})
+
+test('missing token expiration falls back to one hour with a one-minute renewal window', async (t) => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  const { dir, log, config, calls } = setup(t, [
+    { data: { accessToken: 'header.e30.signature' } },
+    login,
+  ])
+  const client = new GWMClient(config, log, dir)
+  assert.equal(await client.authenticate(), true)
+  vi.setSystemTime(Date.now() + 59 * 60000 - 1)
+  assert.equal(await client.authenticate(), true)
+  assert.equal(calls.length, 1)
+  vi.setSystemTime(Date.now() + 1)
+  assert.equal(await client.authenticate(), true)
+  assert.equal(calls.length, 2)
+})
+
+test('command responses expose only usable codes and messages', async (t) => {
+  const result = { remoteType: '0', resultCode: '1' }
+  const { dir, log, config } = setup(t, [
+    login,
+    { code: [], description: {} },
+    { data: [{ remoteType: '0' }] },
+    { data: [result] },
+  ])
+  const client = new GWMClient(config, log, dir)
+  const command = await client.controlDoors('CLOSE')
+  assert.equal(command.result, false)
+  assert.equal(command.message, 'Unknown error')
+  assert.equal(command.code, undefined)
+  const sequence = client.getLastSeqNo()
+  assert.equal(await client.getCommandResult(sequence), null)
+  assert.deepEqual(await client.getCommandResult(sequence), result)
+})

@@ -1,8 +1,8 @@
 import type { CharacteristicValue, PlatformAccessory, Service } from 'homebridge'
 import type { GWMPlatform } from '../platform.js'
 
+export type { TirePressureUnit } from '../api/types.js'
 export type TirePosition = 'frontLeft' | 'frontRight' | 'rearLeft' | 'rearRight'
-export type TirePressureUnit = 'psi' | 'kPa' | 'bar'
 
 const TIRE_NAMES: Record<TirePosition, string> = {
   frontLeft: 'Front Left',
@@ -28,10 +28,7 @@ export class TirePressureAccessory {
       .getService(this.platform.Service.AccessoryInformation)
       ?.setCharacteristic(this.platform.Characteristic.Manufacturer, 'GWM')
       .setCharacteristic(this.platform.Characteristic.Model, `${tireName} Tire Pressure`)
-      .setCharacteristic(
-        this.platform.Characteristic.SerialNumber,
-        this.platform.config.vin as string,
-      )
+      .setCharacteristic(this.platform.Characteristic.SerialNumber, this.platform.config.vin)
 
     this.service =
       this.accessory.getService(this.platform.Service.LightSensor) ??
@@ -45,13 +42,12 @@ export class TirePressureAccessory {
   }
 
   private convertPressure(kPa: number): number {
-    const unit = (this.platform.config.tirePressureUnit as TirePressureUnit) || 'psi'
-    switch (unit) {
+    switch (this.platform.config.tirePressureUnit) {
       case 'psi':
         return Math.round(kPa * KPA_TO_PSI * 10) / 10
       case 'bar':
         return Math.round(kPa * KPA_TO_BAR * 100) / 100
-      default:
+      case 'kPa':
         return kPa
     }
   }

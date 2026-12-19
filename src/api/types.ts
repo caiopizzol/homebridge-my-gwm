@@ -87,6 +87,8 @@ export interface ApiUsageStats {
   lastStatusSuccessAt?: Date
 }
 
+export type TirePressureUnit = 'psi' | 'kPa' | 'bar'
+
 export type DoorAction = 'OPEN' | 'CLOSE'
 export type TrunkAction = 'OPEN' | 'CLOSE'
 export type ACAction = 'ON' | 'OFF'

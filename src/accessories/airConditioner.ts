@@ -15,10 +15,7 @@ export class AirConditionerAccessory {
       .getService(this.platform.Service.AccessoryInformation)
       ?.setCharacteristic(this.platform.Characteristic.Manufacturer, 'GWM')
       .setCharacteristic(this.platform.Characteristic.Model, 'Vehicle A/C')
-      .setCharacteristic(
-        this.platform.Characteristic.SerialNumber,
-        this.platform.config.vin as string,
-      )
+      .setCharacteristic(this.platform.Characteristic.SerialNumber, this.platform.config.vin)
 
     this.service =
       this.accessory.getService(this.platform.Service.HeaterCooler) ??
@@ -92,11 +89,9 @@ export class AirConditionerAccessory {
       `Setting A/C to: ${shouldActivate ? 'ON' : 'OFF'} at ${this.targetTemperature}°C for ${duration} min`,
     )
 
-    const result = await this.platform.client.controlAC(
-      shouldActivate ? 'ON' : 'OFF',
-      this.targetTemperature,
-      duration,
-    )
+    const result = await this.platform
+      .getClient()
+      .controlAC(shouldActivate ? 'ON' : 'OFF', this.targetTemperature, duration)
 
     if (!result.result) {
       this.platform.log.error('Failed to control A/C:', result.message)
@@ -109,7 +104,12 @@ export class AirConditionerAccessory {
   }
 
   private async setTargetTemperature(value: CharacteristicValue): Promise<void> {
-    this.targetTemperature = value as number
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+      throw new this.platform.api.hap.HapStatusError(
+        this.platform.api.hap.HAPStatus.INVALID_VALUE_IN_REQUEST,
+      )
+    }
+    this.targetTemperature = value
     this.platform.log.info(`A/C target temperature set to: ${this.targetTemperature}°C`)
 
     this.service.updateCharacteristic(
