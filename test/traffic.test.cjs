@@ -79,6 +79,29 @@ test('malformed and failed requests retain the last sample and log failures at r
   assert.match(lines.join(' '), /status_requests=10, status_successes=1, status_failures=9/)
 })
 
+test('valid sensors survive malformed entries in the same response', async t => {
+  const partial = {
+    data: {
+      items: [
+        { code: SENSOR_CODES.batterySOC, value: null },
+        { code: String(SENSOR_CODES.batterySOC), value: '71' },
+        { code: SENSOR_CODES.tireTempFrontLeft, value: null },
+        null,
+      ],
+    },
+  }
+  const unusable = { data: { items: [null, { code: 999, value: '1' }] } }
+  const { dir, log, config } = setup(t, [login, good, partial, partial, unusable])
+  const client = new GWMClient(config, log, dir)
+  await client.getStatus()
+  const status = await client.getStatus()
+  assert.equal(status.batteryLevel, 71)
+  assert.deepEqual((await client.getRawStatus()).items, [partial.data.items[1]])
+  assert.equal(await client.getStatus(), status)
+  assert.equal(client.getApiUsageStats().statusSuccesses, 3)
+  assert.equal(client.getApiUsageStats().statusFailures, 1)
+})
+
 test('failed authentication leaves polling stopped and counts no status requests', async t => {
   const { log, config, api, lines, calls } = setup(t, [Object.assign(new Error(), { response: { status: 418 } })])
   const platform = new GWMPlatform(log, config, api)
@@ -110,4 +133,19 @@ test('the configured interval stays inside the supported Node timer range', t =>
     assert.equal(timer.mock.calls.at(-1).arguments[1], expected * 1000)
     assert.ok(lines.at(-1).includes('every ' + expected + 's'))
   }
+})
+
+test('legacy intervals remain valid in Homebridge and warn when clamped', t => {
+  const schema = require('../config.schema.json').schema.properties.refreshInterval
+  assert.equal(schema.minimum, 30)
+  assert.equal(schema.default, 900)
+  const { log, config, api } = setup(t, [])
+  const warnings = t.mock.method(log, 'warn')
+  for (const refreshInterval of [30, 299, 300, 900]) {
+    const platform = new GWMPlatform(log, { ...config, refreshInterval }, api)
+    assert.equal(platform.getRefreshInterval(), Math.max(300, refreshInterval))
+  }
+  assert.equal(warnings.mock.callCount(), 2)
+  assert.match(warnings.mock.calls[0].arguments[0], /30s.*Using 300s/)
+  assert.match(warnings.mock.calls[1].arguments[0], /299s.*Using 300s/)
 })

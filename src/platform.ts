@@ -68,12 +68,18 @@ export class GWMPlatform implements DynamicPlatformPlugin {
 
   private getRefreshInterval(): number {
     const configured = this.config.refreshInterval
-    return typeof configured === 'number' && Number.isFinite(configured)
-      ? Math.min(
-          MAX_REFRESH_INTERVAL_SECONDS,
-          Math.max(MIN_REFRESH_INTERVAL_SECONDS, Math.floor(configured)),
-        )
-      : DEFAULT_REFRESH_INTERVAL_SECONDS
+    if (typeof configured !== 'number' || !Number.isFinite(configured)) {
+      return DEFAULT_REFRESH_INTERVAL_SECONDS
+    }
+
+    const floored = Math.floor(configured)
+    if (floored < MIN_REFRESH_INTERVAL_SECONDS) {
+      this.log.warn(
+        `Configured refreshInterval of ${configured}s is below the minimum. Using ${MIN_REFRESH_INTERVAL_SECONDS}s for polling.`,
+      )
+    }
+
+    return Math.min(MAX_REFRESH_INTERVAL_SECONDS, Math.max(MIN_REFRESH_INTERVAL_SECONDS, floored))
   }
 
   getACTemperature(): number {

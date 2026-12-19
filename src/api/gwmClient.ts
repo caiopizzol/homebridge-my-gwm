@@ -21,10 +21,13 @@ import type {
   DoorAction,
   GWMConfig,
   LastCommand,
+  SensorData,
   TrunkAction,
   VehicleStatus,
   VehicleStatusResponse,
 } from './types.js'
+
+const knownSensorCodes = new Set(Object.values(SENSOR_CODES).map(String))
 
 export class GWMClient {
   private readonly config: GWMConfig
@@ -217,25 +220,27 @@ export class GWMClient {
         const serialized = typeof body === 'string' ? body : JSON.stringify(body)
         if (serialized) this.usage.statusResponseBytes += Buffer.byteLength(serialized, 'utf8')
       }
-      const items = response.data?.data?.items
-      const hasValidItems =
-        Array.isArray(items) &&
-        items.length > 0 &&
-        items.every(
-          (item) =>
-            item !== null &&
-            typeof item === 'object' &&
-            (typeof item.code === 'number' || typeof item.code === 'string') &&
-            typeof item.value === 'string',
-        )
-      if (!hasValidItems) {
+      const items: unknown = response.data?.data?.items
+      const validItems = Array.isArray(items)
+        ? items.filter(
+            (item): item is SensorData =>
+              item !== null &&
+              typeof item === 'object' &&
+              (typeof item.code === 'number' || typeof item.code === 'string') &&
+              typeof item.value === 'string',
+          )
+        : []
+      if (!validItems.some((item) => knownSensorCodes.has(String(item.code)))) {
         this.usage.statusFailures += 1
         this.log.warn('No vehicle data in response')
         return null
       }
       this.usage.statusSuccesses += 1
       this.usage.lastStatusSuccessAt = new Date()
-      return response.data
+      return {
+        ...response.data,
+        data: { ...response.data.data, items: validItems },
+      }
     } catch (err: unknown) {
       this.usage.statusFailures += 1
       const axiosErr = err as { response?: { status?: number }; message?: string }
@@ -303,7 +308,7 @@ export class GWMClient {
     return structuredClone(this.usage)
   }
 
-  async getRawStatus(): Promise<{ items: Array<{ code: number; value: string }> } | null> {
+  async getRawStatus(): Promise<VehicleStatusResponse['data'] | null> {
     return (await this.requestStatus())?.data ?? null
   }
 

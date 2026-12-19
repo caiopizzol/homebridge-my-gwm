@@ -15,7 +15,7 @@ export interface AuthTokens {
 }
 
 export interface SensorData {
-  code: number
+  code: number | string
   value: string
 }
 

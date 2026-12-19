@@ -38,9 +38,9 @@
         "title": "Status Refresh Interval (seconds)",
         "type": "integer",
         "default": 900,
-        "minimum": 300,
+        "minimum": 30,
         "maximum": 2147483,
-        "description": "How often to poll the vehicle status (minimum 300 seconds). Longer intervals reduce cloud traffic but make readings less frequent."
+        "description": "How often to poll the vehicle status. Values below 300 seconds are raised to 300 seconds at runtime. Longer intervals reduce cloud traffic but make readings less frequent."
       },
       "acTemperature": {
         "title": "A/C Initial Temperature (°C)",

@@ -71,7 +71,7 @@ Add to your Homebridge `config.json`:
 | `password` | Yes | - | Your GWM account password |
 | `vin` | Yes | - | Vehicle Identification Number |
 | `pin` | Yes | - | Remote command PIN (from My GWM app) |
-| `refreshInterval` | No | `900` | Status polling interval in seconds (300 to 2,147,483) |
+| `refreshInterval` | No | `900` | Status polling interval in seconds (30 to 2,147,483). Values below 300 are raised to 300 at runtime. |
 | `tirePressureUnit` | No | `psi` | Tire pressure unit: `psi`, `kPa`, or `bar` |
 
 ## Data usage and freshness
