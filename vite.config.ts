@@ -5,7 +5,7 @@ export default defineConfig({
     singleQuote: true,
     semi: false,
     printWidth: 100,
-    ignorePatterns: ['README.md', '.github/workflows/pullfrog.yml'],
+    ignorePatterns: ['.github/workflows/pullfrog.yml'],
   },
   lint: {
     jsPlugins: [

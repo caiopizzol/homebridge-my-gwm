@@ -24,7 +24,7 @@
     "build": "vp pack",
     "test": "pnpm run build && vp test --run",
     "watch": "vp pack --watch",
-    "check": "sh scripts/check-suppressions.sh && vp check --deny-warnings",
+    "check": "sh scripts/check-suppressions.sh && sh scripts/check-markdown.sh && vp check --deny-warnings",
     "typecheck": "tsc --noEmit",
     "precommit": "vp staged && pnpm run check && pnpm run typecheck && pnpm run build",
     "prepublishOnly": "pnpm run build",
