@@ -1,7 +1,6 @@
 import type { CharacteristicValue, PlatformAccessory, Service } from 'homebridge'
 import type { GWMPlatform } from '../platform.js'
 
-export type { TirePressureUnit } from '../api/types.js'
 export type TirePosition = 'frontLeft' | 'frontRight' | 'rearLeft' | 'rearRight'
 
 const TIRE_NAMES: Record<TirePosition, string> = {
