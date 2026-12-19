@@ -150,42 +150,66 @@ test('legacy intervals remain valid in Homebridge and warn when clamped', t => {
   assert.match(warnings.mock.calls[1].arguments[0], /299s.*Using 300s/)
 })
 
+async function startControl(t, name, service, target, current, before, after) {
+  const { dir, calls, log, config } = setup(t, [login, before, { code: '000000' }, after])
+  const { HomebridgeAPI } = require('homebridge/lib/api')
+  const api = new HomebridgeAPI()
+  t.mock.method(api.user, 'storagePath', () => dir)
+  api.registerPlatformAccessories = () => {}
+  const platform = new GWMPlatform(log, config, api)
+  t.mock.method(global, 'setInterval', () => {})
+  await platform.discoverDevices()
+  const accessory = [...platform.accessories.values()].find(a => a.displayName === 'GWM ' + name)
+  const control = accessory.getService(api.hap.Service[service])
+  const setter = control.getCharacteristic(api.hap.Characteristic[target])
+  const state = control.getCharacteristic(api.hap.Characteristic[current])
+  const timer = t.mock.method(global, 'setTimeout', () => {})
+  assert.equal(await state.handleGetRequest(), 0)
+  await setter.handleSetRequest(1)
+  assert.equal(state.value, 0)
+  assert.equal(setter.value, 1)
+  assert.equal(calls.length, 3)
+  assert.equal(timer.mock.callCount(), 1)
+  const [refresh, delay] = timer.mock.calls[0].arguments
+  assert.equal(delay, 60000)
+  await refresh()
+  assert.equal(calls.length, 4)
+  assert.equal(platform.client.getApiUsageStats().statusRequests, 2)
+  return { setter, state, calls, timer }
+}
+
 for (const [name, service, target, current, code, value] of [
   ['Door Lock', 'LockMechanism', 'LockTargetState', 'LockCurrentState', SENSOR_CODES.doorLock, '0'],
   ['Trunk', 'LockMechanism', 'LockTargetState', 'LockCurrentState', SENSOR_CODES.trunkState, '0'],
   ['Air Conditioner', 'HeaterCooler', 'Active', 'CurrentHeaterCoolerState', SENSOR_CODES.acStatus, '1'],
 ]) {
-  test(name + ' refreshes from the cloud once after an accepted command', async t => {
-    const sample = value => ({ data: { items: [{ code, value }] } })
-    const before = sample(value === '0' ? '1' : '0')
-    const { dir, calls, log, config } = setup(t, [login, before, { code: '000000' }, sample(value)])
-    const { HomebridgeAPI } = require('homebridge/lib/api')
-    const api = new HomebridgeAPI()
-    t.mock.method(api.user, 'storagePath', () => dir)
-    api.registerPlatformAccessories = () => {}
-    const platform = new GWMPlatform(log, config, api)
-    t.mock.method(global, 'setInterval', () => {})
-    await platform.discoverDevices()
-    const accessory = [...platform.accessories.values()].find(a => a.displayName === 'GWM ' + name)
-    const control = accessory.getService(api.hap.Service[service])
-    const setter = control.getCharacteristic(api.hap.Characteristic[target])
-    const state = control.getCharacteristic(api.hap.Characteristic[current])
-    const timer = t.mock.method(global, 'setTimeout', () => {})
-    assert.equal(await state.handleGetRequest(), 0)
-    await setter.handleSetRequest(1)
+  const sample = value => ({ data: { items: [{ code, value }] } })
+  const before = sample(value === '0' ? '1' : '0')
+  for (const changed of [true, false]) {
+    const outcome = changed ? 'changed' : 'unchanged'
+    test(name + ' pushes the ' + outcome + ' reported state before a HomeKit read', async t => {
+      const after = changed ? sample(value) : before
+      const { setter, state, calls, timer } = await startControl(t, name, service, target, current, before, after)
+      const expected = changed ? (service === 'HeaterCooler' ? 3 : 1) : 0
+      assert.equal(state.value, expected)
+      assert.equal(setter.value, Number(changed))
+      assert.equal(await state.handleGetRequest(), expected)
+      assert.equal(await setter.handleGetRequest(), Number(changed))
+      await assert.rejects(setter.handleSetRequest(0))
+      assert.equal(timer.mock.callCount(), 1)
+      assert.equal(calls.length, 4)
+    })
+  }
+}
+
+for (const [outcome, response] of [['failed', new Error('offline')], ['partial', good]]) {
+  test('a ' + outcome + ' follow-up leaves the door target pending', async t => {
+    const before = { data: { items: [{ code: SENSOR_CODES.doorLock, value: '1' }] } }
+    const { setter, state, calls } = await startControl(t, 'Door Lock', 'LockMechanism',
+      'LockTargetState', 'LockCurrentState', before, response)
+    assert.equal(setter.value, 1)
     assert.equal(state.value, 0)
-    assert.equal(await state.handleGetRequest(), 0)
-    assert.equal(calls.length, 3)
-    assert.equal(timer.mock.callCount(), 1)
-    const [refresh, delay] = timer.mock.calls[0].arguments
-    assert.equal(delay, 60000)
-    await refresh()
-    assert.equal(await setter.handleGetRequest(), 1)
-    assert.equal(await state.handleGetRequest(), service === 'HeaterCooler' ? 3 : 1)
-    assert.equal(calls.length, 4)
-    assert.equal(platform.client.getApiUsageStats().statusRequests, 2)
-    await assert.rejects(setter.handleSetRequest(0))
-    assert.equal(timer.mock.callCount(), 1)
+    if (outcome === 'partial') await assert.rejects(state.handleGetRequest())
     assert.equal(calls.length, 4)
   })
 }

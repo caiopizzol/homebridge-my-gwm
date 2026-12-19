@@ -78,7 +78,7 @@ Add to your Homebridge `config.json`:
 
 After login, the plugin fetches one status report at startup and shares it across all accessories. HomeKit reads use that cache. Polling defaults to 15 minutes. Existing intervals under 5 minutes increase to 5 minutes on upgrade. A failed refresh leaves the previous sample in place, so readings can be older than the polling interval. Check the car directly for safety-critical decisions.
 
-When GWM accepts a door, trunk or A/C command, Homebridge requests one extra status report about a minute later. Commands close together share one follow-up. HomeKit reads continue to use the last reported state until a refresh succeeds. Acceptance alone does not confirm that the car carried out the command.
+When GWM accepts a door, trunk or A/C command, Homebridge requests one extra status report about a minute later. Commands close together share one follow-up. After each successful refresh, Homebridge sends the reported door, trunk and A/C states to HomeKit, even if the command had a different result. A missing control reading is unavailable. Accepting a command does not confirm that the car carried it out.
 
 Homebridge logs a `GWM API usage` summary after the first status request and every tenth request. Totals reset when the plugin restarts. They include login attempts, status successes and failures, command submissions and result checks. The previous cache age measures time since the last local refresh. GWM may have sampled the vehicle earlier.
 

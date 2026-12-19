@@ -24,6 +24,8 @@ import { GWMClient } from './api/gwmClient.js'
 import type { GWMConfig, VehicleStatus } from './api/types.js'
 import { PLATFORM_NAME, PLUGIN_NAME } from './settings.js'
 
+type ControlState = 'doorLocked' | 'trunkClosed' | 'acOn'
+
 const COMMAND_REFRESH_DELAY_MS = 60_000
 const DEFAULT_REFRESH_INTERVAL_SECONDS = 900
 const MIN_REFRESH_INTERVAL_SECONDS = 300
@@ -37,6 +39,7 @@ export class GWMPlatform implements DynamicPlatformPlugin {
   public client!: GWMClient
   private vehicleStatus: VehicleStatus | null = null
   private commandRefresh?: NodeJS.Timeout
+  private readonly controlListeners = new Map<ControlState, () => void>()
 
   constructor(
     public readonly log: Logger,
@@ -218,9 +221,27 @@ export class GWMPlatform implements DynamicPlatformPlugin {
     this.commandRefresh = setTimeout(() => this.refreshStatus(), COMMAND_REFRESH_DELAY_MS)
   }
 
+  onControlUpdate(key: ControlState, listener: () => void): void {
+    this.controlListeners.set(key, listener)
+  }
+
+  getControlState(key: ControlState): boolean {
+    const value = this.getVehicleStatus()?.[key]
+    if (value === undefined) {
+      throw new this.api.hap.HapStatusError(this.api.hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE)
+    }
+    return value
+  }
+
   private async refreshStatus(): Promise<void> {
     try {
-      this.vehicleStatus = await this.client.getStatus()
+      const status = await this.client.getStatus()
+      // Failed requests return the previous sample by reference.
+      if (!status || status === this.vehicleStatus) return
+      this.vehicleStatus = status
+      for (const [key, notify] of this.controlListeners) {
+        if (status[key] !== undefined) notify()
+      }
     } catch (err) {
       this.log.error('Status polling failed:', err)
     }

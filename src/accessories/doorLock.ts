@@ -31,11 +31,18 @@ export class DoorLockAccessory {
       .getCharacteristic(this.platform.Characteristic.LockTargetState)
       .onGet(this.getLockState.bind(this))
       .onSet(this.setLockState.bind(this))
+
+    this.platform.onControlUpdate('doorLocked', this.pushReportedState.bind(this))
+  }
+
+  private pushReportedState(): void {
+    const state = this.getLockState()
+    this.service.updateCharacteristic(this.platform.Characteristic.LockCurrentState, state)
+    this.service.updateCharacteristic(this.platform.Characteristic.LockTargetState, state)
   }
 
   private getLockState(): CharacteristicValue {
-    const status = this.platform.getVehicleStatus()
-    const isLocked = status?.doorLocked ?? true
+    const isLocked = this.platform.getControlState('doorLocked')
 
     this.platform.log.debug('Door lock state:', isLocked ? 'SECURED' : 'UNSECURED')
 

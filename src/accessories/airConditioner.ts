@@ -61,19 +61,27 @@ export class AirConditionerAccessory {
       })
       .onGet(() => this.targetTemperature)
       .onSet(this.setTargetTemperature.bind(this))
+
+    this.platform.onControlUpdate('acOn', this.pushReportedState.bind(this))
+  }
+
+  private pushReportedState(): void {
+    this.service.updateCharacteristic(this.platform.Characteristic.Active, this.getActive())
+    this.service.updateCharacteristic(
+      this.platform.Characteristic.CurrentHeaterCoolerState,
+      this.getCurrentState(),
+    )
   }
 
   private getActive(): CharacteristicValue {
-    const status = this.platform.getVehicleStatus()
-    const isActive = status?.acOn ?? false
+    const isActive = this.platform.getControlState('acOn')
     return isActive
       ? this.platform.Characteristic.Active.ACTIVE
       : this.platform.Characteristic.Active.INACTIVE
   }
 
   private getCurrentState(): CharacteristicValue {
-    const status = this.platform.getVehicleStatus()
-    const isOn = status?.acOn ?? false
+    const isOn = this.platform.getControlState('acOn')
 
     if (isOn) {
       return this.platform.Characteristic.CurrentHeaterCoolerState.COOLING

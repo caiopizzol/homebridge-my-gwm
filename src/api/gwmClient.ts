@@ -258,14 +258,18 @@ export class GWMClient {
     const items = responseData.data.items
     const findValue = (code: number): string | undefined =>
       items.find((item) => String(item.code) === String(code))?.value
+    const readControl = (code: number, active: '0' | '1'): boolean | undefined => {
+      const value = findValue(code)
+      return value === '0' || value === '1' ? value === active : undefined
+    }
     const batteryRaw = findValue(SENSOR_CODES.batterySOC)
     const chargingRaw = findValue(SENSOR_CODES.chargingStatus)
     this.cachedStatus = {
-      doorLocked: findValue(SENSOR_CODES.doorLock) === '0',
-      trunkClosed: findValue(SENSOR_CODES.trunkState) === '0',
+      doorLocked: readControl(SENSOR_CODES.doorLock, '0'),
+      trunkClosed: readControl(SENSOR_CODES.trunkState, '0'),
       batteryLevel: batteryRaw ? Number(batteryRaw) : 0,
       isCharging: chargingRaw === '1',
-      acOn: findValue(SENSOR_CODES.acStatus) === '1',
+      acOn: readControl(SENSOR_CODES.acStatus, '1'),
       windowFrontLeftClosed: findValue(SENSOR_CODES.windowFrontLeft) === '1',
       windowFrontRightClosed: findValue(SENSOR_CODES.windowFrontRight) === '1',
       windowRearLeftClosed: findValue(SENSOR_CODES.windowRearLeft) === '1',

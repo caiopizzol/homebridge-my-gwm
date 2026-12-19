@@ -38,11 +38,11 @@ export interface TireData {
 }
 
 export interface VehicleStatus {
-  doorLocked: boolean
-  trunkClosed: boolean
+  doorLocked?: boolean
+  trunkClosed?: boolean
   batteryLevel: number
   isCharging: boolean
-  acOn: boolean
+  acOn?: boolean
   windowFrontLeftClosed: boolean
   windowFrontRightClosed: boolean
   windowRearLeftClosed: boolean
