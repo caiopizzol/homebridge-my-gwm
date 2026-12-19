@@ -12,7 +12,10 @@ export default defineConfig({
     rules: { 'vite-plus/prefer-vite-plus-imports': 'error' },
     options: { typeAware: true, typeCheck: true },
   },
-  staged: { '*.{js,mjs,cjs,ts,json,yml}': 'vp check --deny-warnings' },
+  staged: {
+    '*.{js,mjs,cjs,ts}': 'vp check --deny-warnings',
+    '*.{json,yml,yaml}': 'vp fmt --check --no-error-on-unmatched-pattern',
+  },
   pack: {
     entry: ['src/**/*.ts'],
     format: 'cjs',
