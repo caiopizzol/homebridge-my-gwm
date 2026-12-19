@@ -62,6 +62,10 @@ const good = {
 test('web login uses the saved device ID and isolates the vehicle certificate and tokens', async (t) => {
   const { dir, log, config, requests } = setup(t, [{ ...login, code: '000000' }, good])
   writeFileSync(join(dir, 'gwm-device-id.txt'), 'known-device')
+  writeFileSync(
+    join(dir, 'gwm-tokens.json'),
+    JSON.stringify({ accessToken: 'expired', refreshToken: 'old-refresh', expiresAt: 1 }),
+  )
   const client = new GWMClient(config, log, dir)
   assert.equal((await client.getStatus()).batteryLevel, 62)
   const [web, vehicle] = requests
@@ -85,6 +89,7 @@ test('web login uses the saved device ID and isolates the vehicle certificate an
   assert.ok(vehicle.httpsAgent.options.cert)
   assert.ok(vehicle.httpsAgent.options.key)
   assert.equal(vehicle.headers.get('accessToken'), login.data.accessToken)
+  assert.equal(vehicle.headers.get('refreshToken'), login.data.refreshToken)
   for (const request of requests) {
     assert.equal(request.httpsAgent.options.rejectUnauthorized, true)
     assert.equal(request.maxRedirects, 0)
@@ -104,6 +109,17 @@ test('a rejected login preserves the expired session and stops before a vehicle 
   assert.equal(readFileSync(file, 'utf8'), expired)
   assert.match(lines.join(' '), /308103/)
   assert.doesNotMatch(lines.join(' '), /test-|private response|saved/)
+})
+
+test('a malformed login code is rejected without logging its contents', async (t) => {
+  const { dir, log, config, calls, lines } = setup(t, [
+    { code: '308103\nprivate response', data: login.data },
+  ])
+  const client = new GWMClient(config, log, dir)
+  assert.equal(await client.authenticate(), false)
+  assert.equal(calls.length, 1)
+  assert.match(lines.join(' '), /GWM code unknown/)
+  assert.doesNotMatch(lines.join(' '), /308103|private response|test-/)
 })
 
 function trafficReport(input, client, calls, lines, status, raw) {
