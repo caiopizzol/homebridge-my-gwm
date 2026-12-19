@@ -84,6 +84,7 @@ export class GWMClient {
   private cachedStatus: VehicleStatus | null = null
   private statusCooldownUntil = 0
   private loginPending?: Promise<boolean>
+  private authenticationBlocked = false
   private readonly usage: ApiUsageStats = {
     loginRequests: 0,
     statusRequests: 0,
@@ -184,6 +185,8 @@ export class GWMClient {
   }
 
   async authenticate(): Promise<boolean> {
+    if (this.authenticationBlocked) return false
+
     if (this.tokens && !this.isTokenExpired()) {
       return true
     }
@@ -221,6 +224,12 @@ export class GWMClient {
       const body = response.data
       const code = gatewayErrorCode(body)
       if (code) {
+        if (code === '308103') {
+          this.authenticationBlocked = true
+          this.log.error(
+            'GWM requires verification in My GWM. Complete it there and restart Homebridge.',
+          )
+        }
         this.log.error('Authentication failed: GWM code ' + code)
         return false
       }
@@ -235,6 +244,13 @@ export class GWMClient {
       this.log.error('Authentication failed: No token in response')
       return false
     } catch (err: unknown) {
+      if (isRecord(err) && isRecord(err.response) && err.response.status === 418) {
+        this.authenticationBlocked = true
+        this.log.error(
+          'GWM rejected login with HTTP 418. Verify access in My GWM and restart Homebridge.',
+        )
+        return false
+      }
       this.logRequestError('Authentication failed', err)
       return false
     }
