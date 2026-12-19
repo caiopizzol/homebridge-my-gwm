@@ -191,17 +191,23 @@ for (const [refreshInterval, expected] of [
   [2592000, 2147483],
 ]) {
   test(`discovery polls every ${expected}s for interval ${refreshInterval}`, async (t) => {
-    const { log, config, api, lines } = setup(t, [login, good])
-    const timer = vi.spyOn(global, 'setInterval').mockImplementation(() => {})
+    const { log, config, api, lines } = setup(t, [login, good, good, good])
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     const warnings = vi.spyOn(log, 'warn')
     const platform = new GWMPlatform(log, { ...config, refreshInterval }, api)
     await platform.discoverDevices()
-    assert.equal(timer.mock.calls.at(-1)[1], expected * 1000)
-    assert.ok(lines.at(-1).includes('every ' + expected + 's'))
+    assert.ok(lines.some((line) => line.includes('every ' + expected + 's')))
     if (refreshInterval < 300) {
       assert.equal(warnings.mock.calls.length, 1)
       assert.match(warnings.mock.calls[0][0], new RegExp(refreshInterval + 's.*Using 300s'))
     } else assert.equal(warnings.mock.calls.length, 0)
+    const requests = () => platform.client.getApiUsageStats().statusRequests
+    await vi.advanceTimersByTimeAsync(expected * 1000 - 1)
+    assert.equal(requests(), 1)
+    await vi.advanceTimersByTimeAsync(1)
+    assert.equal(requests(), 2)
+    await vi.advanceTimersByTimeAsync(expected * 1000)
+    assert.equal(requests(), 3)
   })
 }
 
