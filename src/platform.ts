@@ -53,7 +53,7 @@ export class GWMPlatform implements DynamicPlatformPlugin {
 
     this.api.on('shutdown', () => clearTimeout(this.commandRefresh))
     this.api.on('didFinishLaunching', () => {
-      this.discoverDevices()
+      void this.discoverDevices()
     })
   }
 

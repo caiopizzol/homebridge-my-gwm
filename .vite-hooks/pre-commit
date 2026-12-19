@@ -1,0 +1,2 @@
+[ -x node_modules/.bin/vp ] || exit 0
+pnpm run precommit
