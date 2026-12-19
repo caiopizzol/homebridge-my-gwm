@@ -190,6 +190,33 @@ test('607012 cooldown skips polling and reauthentication, then permits a normal 
   assert.equal(requests[3].method, 'post')
 })
 
+test('a poll waiting for login respects a status pause that starts during login', async (t) => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  const report = Promise.withResolvers()
+  const renewal = Promise.withResolvers()
+  const { dir, log, config, calls } = setup(t, [report.promise, renewal.promise, good])
+  writeFileSync(
+    join(dir, 'gwm-tokens.json'),
+    JSON.stringify({
+      accessToken: 'test-token',
+      refreshToken: 'test-refresh',
+      expiresAt: Date.now() + 120_000,
+    }),
+  )
+  const client = new GWMClient(config, log, dir)
+  const first = client.getStatus()
+  await new Promise(setImmediate)
+  vi.setSystemTime(Date.now() + 61_000)
+  const second = client.getStatus()
+  await new Promise(setImmediate)
+  report.resolve({ code: '607012' })
+  assert.equal(await first, null)
+  renewal.resolve(login)
+  assert.equal(await second, null)
+  assert.equal(calls.length, 2)
+  assert.equal(client.getApiUsageStats().statusRequests, 1)
+})
+
 test('only an accepted command ends the status pause early for a follow-up read', async (t) => {
   vi.useFakeTimers({ toFake: ['Date'] })
   const { dir, log, config, calls } = setup(t, [

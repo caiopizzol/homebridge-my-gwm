@@ -269,7 +269,7 @@ export class GWMClient {
 
   private async requestStatus(): Promise<VehicleStatusResponse | null> {
     if (Date.now() < this.statusCooldownUntil) return null
-    if (!(await this.authenticate())) {
+    if (!(await this.authenticate()) || Date.now() < this.statusCooldownUntil) {
       return null
     }
     this.usage.statusRequests += 1
