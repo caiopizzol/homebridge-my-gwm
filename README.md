@@ -1,31 +1,31 @@
-# Homebridge GWM Vehicle
+<p align="center"><img src="assets/homebridge-my-gwm.svg" width="80" height="80" alt=""></p>
+<h1 align="center">Homebridge My GWM</h1>
+<p align="center">Control the locks, trunk and A/C in Apple Home with My GWM Brazil.</p>
+<p align="center">
+  <a href="https://www.npmjs.com/package/homebridge-my-gwm"><img src="https://img.shields.io/npm/v/homebridge-my-gwm" alt="Latest npm version"></a>
+  <a href="https://homebridge.io/"><img src="https://img.shields.io/npm/dependency-version/homebridge-my-gwm/peer/homebridge" alt="Supported Homebridge versions"></a>
+  <a href="https://nodejs.org/"><img src="https://img.shields.io/node/v/homebridge-my-gwm" alt="Supported Node.js versions"></a>
+</p>
 
-Control the doors, trunk and A/C of a GWM vehicle through Apple HomeKit. This plugin uses the Brazilian My GWM service.
+## Set up Homebridge
 
-## Installation
+1. In **Plugins**, search for `homebridge-my-gwm` and install it.
+2. Enter your My GWM email, password, VIN and remote command PIN.
+3. Save and restart Homebridge. Look for `Status polling started` in the log to confirm sign-in.
 
-Install GWM in the Homebridge UI or run `npm install -g homebridge-my-gwm` for global Homebridge installs. Enter your My GWM email, password, VIN and remote command PIN.
+For manual setup, add an entry with `"platform": "GWMVehicle"` to `platforms` in `config.json`. Use the [configuration schema](https://github.com/caiopizzol/homebridge-my-gwm/blob/main/config.schema.json) and quote the PIN.
 
-For manual setup, add an object with `"platform": "GWMVehicle"` to the `platforms` array in Homebridge’s `config.json`. The [configuration schema](https://github.com/caiopizzol/homebridge-my-gwm/blob/main/config.schema.json) lists the field names and options.
+## Read vehicle data in Apple Home
 
-## Reading vehicle data
+| Vehicle data           | How it appears in Home                                    |
+| ---------------------- | --------------------------------------------------------- |
+| Main and 12V batteries | Humidity sensors showing charge (%)                       |
+| Range and odometer     | Light sensors showing distance (km)                       |
+| Tire pressure          | Light sensors in psi (default), kPa or bar                |
+| A/C temperature        | The cooling target, even in the current temperature field |
 
-HomeKit shows battery percentages as humidity and range, odometer and tire pressure as light readings. Read distances in kilometres. Pressure defaults to psi. Set `tirePressureUnit` to `kPa` or `bar` to change it. The A/C displays the cooling target in place of a cabin temperature reading.
+Homebridge checks vehicle status every 15 minutes by default (5 minutes minimum). If a check fails, Home keeps the last reading.
 
-HomeKit reads the last successful report, even after a failed refresh. Polling defaults to 15 minutes with a five-minute minimum. Check the car directly for safety-critical decisions.
+**Wait 60 seconds between commands.** Homebridge checks again a minute after My GWM accepts a command. For safety, verify the result at the car.
 
-An accepted command schedules a status check about a minute later. Acceptance alone cannot confirm that the vehicle carried out the command. Wait 60 seconds between commands.
-
-Use the vehicle’s plan meter to check billed data. In the `GWM API usage` log, `estimated_status_bytes` covers only status response bodies.
-
-## Troubleshooting
-
-A healthy child bridge can hide a failed login. Look for `Status polling started` in the Homebridge log. For HTTP 418, pause retries and verify access in My GWM before restarting Homebridge. If commands fail, check the remote command PIN and the car’s cellular connection.
-
-## Development
-
-Use Node.js 24.11 or later in the 24.x series and the pnpm version pinned in `package.json`. Run `pnpm install --frozen-lockfile`. If `vp config` warns that your clone still uses Husky, migrate any custom hooks to `.vite-hooks/` and run `pnpm exec vp hooks enable --replace-husky` once. Then run `pnpm run check`, `pnpm run typecheck` and `pnpm test`. The tests load the plugin built by Vite+. Use `pnpm run watch` to rebuild as you edit.
-
-## Credits
-
-Based on [hassio-haval-h6-to-mqtt](https://github.com/havaleiros/hassio-haval-h6-to-mqtt) for Home Assistant.
+Based on [hassio-haval-h6-to-mqtt](https://github.com/havaleiros/hassio-haval-h6-to-mqtt).
