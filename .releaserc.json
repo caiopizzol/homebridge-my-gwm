@@ -5,10 +5,6 @@
     "@semantic-release/commit-analyzer",
     "@semantic-release/release-notes-generator",
     ["@anolilab/semantic-release-pnpm", { "pkgRoot": "." }],
-    ["@semantic-release/git", {
-      "assets": ["package.json"],
-      "message": "chore(release): v${nextRelease.version} [skip ci]\n\n${nextRelease.notes}"
-    }],
     "@semantic-release/github"
   ]
 }
