@@ -136,7 +136,7 @@ test('status distinguishes TLS setup errors from rejected reports and keeps the 
     login,
     { ...good, code: '000000' },
     tlsError,
-    { ...good, code: '607012', description: 'private gateway detail' },
+    { ...good, code: '607099', description: 'private gateway detail' },
     { code: '607012\nprivate detail' },
   ])
   const client = new GWMClient(config, log, dir)
@@ -145,12 +145,69 @@ test('status distinguishes TLS setup errors from rejected reports and keeps the 
   assert.equal(await client.getStatus(), cached)
   assert.match(lines.at(-1), /certificate chain.*Node\.js 22\.24/)
   assert.equal(await client.getStatus(), cached)
-  assert.match(lines.at(-1), /Vehicle status rejected.*607012/)
+  assert.match(lines.at(-1), /Vehicle status rejected.*607099/)
   assert.equal(await client.getRawStatus(), null)
   assert.match(lines.at(-1), /GWM code unknown/)
   assert.doesNotMatch(lines.join(' '), /private|test-/)
   assert.equal(client.getApiUsageStats().statusFailures, 3)
   assert.equal(client.getApiUsageStats().statusSuccesses, 1)
+  assert.equal(calls.length, 5)
+})
+
+test('607012 cooldown skips polling and reauthentication, then permits a normal poll', async (t) => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  const { dir, log, config, calls, requests, lines } = setup(t, [
+    login,
+    good,
+    { code: '607012', description: 'private detail' },
+    login,
+    good,
+  ])
+  const client = new GWMClient(config, log, dir)
+  const cached = await client.getStatus()
+  assert.equal(cached.batteryLevel, 62)
+  const session = readFileSync(join(dir, 'gwm-tokens.json'), 'utf8')
+  assert.equal(await client.getStatus(), cached)
+  assert.match(lines.at(-1), /607012.*one hour/)
+  assert.equal(calls.length, 3)
+  const usage = client.getApiUsageStats()
+  assert.equal(usage.loginRequests, 1)
+  assert.equal(usage.statusFailures, 1)
+
+  vi.setSystemTime(Date.now() + 60 * 60 * 1000 - 1)
+  assert.equal(await client.getStatus(), cached)
+  assert.equal(await client.getRawStatus(), null)
+  assert.equal(calls.length, 3)
+  assert.deepEqual(client.getApiUsageStats(), usage)
+  assert.equal(readFileSync(join(dir, 'gwm-tokens.json'), 'utf8'), session)
+
+  vi.setSystemTime(Date.now() + 1)
+  assert.equal((await client.getRawStatus()).items[0].value, '62')
+  assert.equal(calls.length, 5)
+  assert.equal(client.getApiUsageStats().loginRequests, 2)
+  assert.equal(client.getApiUsageStats().statusRequests, 3)
+  assert.doesNotMatch(lines.join(' '), /private detail|test-/)
+  assert.equal(requests[3].method, 'post')
+})
+
+test('only an accepted command ends the status pause early for a follow-up read', async (t) => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  const { dir, log, config, calls } = setup(t, [
+    login,
+    { code: '607012' },
+    { code: '607012' },
+    { code: '000000' },
+    good,
+  ])
+  const client = new GWMClient(config, log, dir)
+  assert.equal(await client.getStatus(), null)
+  assert.equal((await client.controlDoors('CLOSE')).result, false)
+  assert.equal(await client.getStatus(), null)
+  assert.equal(calls.length, 3)
+  vi.setSystemTime(Date.now() + 60_000)
+  assert.equal((await client.controlDoors('CLOSE')).result, true)
+  vi.setSystemTime(Date.now() + 60_000)
+  assert.equal((await client.getStatus()).batteryLevel, 62)
   assert.equal(calls.length, 5)
 })
 

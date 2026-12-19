@@ -70,6 +70,7 @@ function readStatus(body: unknown): VehicleStatusResponse['data'] | null {
 const knownSensorCodes = new Set(Object.values(SENSOR_CODES).map(String))
 const loginAgent = new https.Agent({ rejectUnauthorized: true })
 const REQUEST_TIMEOUT_MS = 15_000
+const STATUS_REJECTION_COOLDOWN_MS = 60 * 60 * 1000
 
 export class GWMClient {
   private readonly config: GWMConfig
@@ -81,6 +82,7 @@ export class GWMClient {
   private commandPending = false
   private lastCommand: LastCommand | null = null
   private cachedStatus: VehicleStatus | null = null
+  private statusCooldownUntil = 0
   private readonly usage: ApiUsageStats = {
     loginRequests: 0,
     statusRequests: 0,
@@ -266,6 +268,7 @@ export class GWMClient {
   }
 
   private async requestStatus(): Promise<VehicleStatusResponse | null> {
+    if (Date.now() < this.statusCooldownUntil) return null
     if (!(await this.authenticate())) {
       return null
     }
@@ -284,7 +287,14 @@ export class GWMClient {
       const code = gatewayErrorCode(body)
       if (code) {
         this.usage.statusFailures += 1
-        this.log.warn('Vehicle status rejected: GWM code ' + code)
+        if (code === '607012') {
+          this.statusCooldownUntil = Date.now() + STATUS_REJECTION_COOLDOWN_MS
+          this.log.warn(
+            'Vehicle status rejected: GWM code 607012. Pausing status checks for one hour.',
+          )
+        } else {
+          this.log.warn('Vehicle status rejected: GWM code ' + code)
+        }
         return null
       }
       const data = readStatus(body)
@@ -455,6 +465,7 @@ export class GWMClient {
       const data = isRecord(response.data) ? response.data : {}
       const code = typeof data.code === 'string' ? data.code : undefined
       if (code === '000000') {
+        this.statusCooldownUntil = 0
         this.usage.commandSuccesses += 1
         this.log.info('Command executed successfully')
         return { result: true, message: 'Command sent' }
