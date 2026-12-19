@@ -1,4 +1,4 @@
-import { test, vi, afterEach } from 'vite-plus/test'
+import { expect, test, vi, afterEach } from 'vite-plus/test'
 import { createRequire } from 'node:module'
 const require = createRequire(import.meta.url)
 afterEach(() => {
@@ -31,7 +31,10 @@ function setup(t, responses) {
     vin: 'test-vin',
     pin: 'test-pin',
   }
-  const api = { on() {}, hap: {}, user: { storagePath: () => dir } }
+  const { HomebridgeAPI } = require('homebridge/lib/api')
+  const api = new HomebridgeAPI()
+  vi.spyOn(api.user, 'storagePath').mockReturnValue(dir)
+  api.registerPlatformAccessories = () => {}
   axios.defaults.adapter = async (config) => {
     calls.push(config.url)
     const data = responses.shift()
@@ -46,33 +49,51 @@ const good = {
   data: {
     latitude: '12.345678',
     items: [
-      { code: String(SENSOR_CODES.batterySOC), value: '62' },
-      { code: SENSOR_CODES.tireTempFrontRight, value: '31' },
-      { code: SENSOR_CODES.tireTempRearRight, value: '29' },
+      { code: '2013021', value: '62' },
+      { code: 2101006, value: '31' },
+      { code: 2101008, value: '29' },
     ],
   },
   message: 'veículo',
 }
 
+function trafficReport(input, client, calls, lines, status, raw) {
+  const { lastUpdated, ...readings } = status
+  const { lastStatusRequestAt, lastStatusSuccessAt, ...usage } = client.getApiUsageStats()
+  return (
+    JSON.stringify(
+      {
+        input,
+        calls,
+        lines,
+        readings,
+        raw,
+        usage,
+        requestAgeMs: Date.now() - lastStatusRequestAt,
+        successAgeMs: Date.now() - lastStatusSuccessAt,
+        sampleAgeMs: Date.now() - lastUpdated,
+      },
+      null,
+      2,
+    ) + '\n'
+  )
+}
+
 test('one login and one shared status request serve cached reads, raw requests count separately', async (t) => {
-  const { dir, calls, lines, log, config, api } = setup(t, [login, good, good])
+  vi.useFakeTimers({ toFake: ['Date'] })
+  const input = [login, good, good]
+  const { dir, calls, lines, log, config, api } = setup(t, [...input])
   const platform = new GWMPlatform(log, config, api)
   const client = new GWMClient(config, log, dir)
   platform.client = client
   const status = await client.getStatus()
-  assert.equal(status.batteryLevel, 62)
-  assert.equal(status.tireTemperatures.frontRight, 31)
-  assert.equal(status.tireTemperatures.rearRight, 29)
   for (let i = 0; i < 23; i++) assert.equal(platform.getVehicleStatus(), status)
   assert.equal(calls.length, 2)
-  assert.deepEqual(await client.getRawStatus(), good.data)
-  const usage = client.getApiUsageStats()
-  assert.equal(usage.statusRequests, 2)
-  assert.equal(usage.loginRequests, 1)
-  assert.equal(usage.statusSuccesses, 2)
-  assert.equal(usage.statusResponseBytes, 2 * Buffer.byteLength(JSON.stringify(good)))
-  assert.equal(lines.filter((line) => line.includes('GWM API usage')).length, 1)
+  const raw = await client.getRawStatus()
   assert.doesNotMatch(lines.join(' '), /test-|12\.345678|veículo/)
+  await expect(trafficReport(input, client, calls, lines, status, raw)).toMatchFileSnapshot(
+    './recordings/cached-reads.txt',
+  )
 })
 
 test('malformed and failed requests retain the last sample and log failures at request ten', async (t) => {
@@ -86,16 +107,24 @@ test('malformed and failed requests retain the last sample and log failures at r
     null,
     false,
   ].map((items) => ({ data: { items } }))
-  const { dir, lines, log, config } = setup(t, [login, good, ...bad, new Error('offline')])
+  vi.useFakeTimers({ toFake: ['Date'] })
+  const input = [login, good, ...bad, { error: 'offline' }]
+  const { dir, calls, lines, log, config } = setup(t, [
+    ...input.slice(0, -1),
+    new Error(input.at(-1).error),
+  ])
   const client = new GWMClient(config, log, dir)
   const sample = await client.getStatus()
   const initial = client.getApiUsageStats()
+  vi.setSystemTime(Date.now() + 5000)
   for (let i = 0; i < 9; i++) assert.equal(await client.getStatus(), sample)
   const usage = client.getApiUsageStats()
   assert.equal(usage.statusFailures, 9)
   assert.equal(usage.statusSuccesses, 1)
   assert.deepEqual(usage.lastStatusSuccessAt, initial.lastStatusSuccessAt)
-  assert.match(lines.join(' '), /status_requests=10, status_successes=1, status_failures=9/)
+  await expect(trafficReport(input, client, calls, lines, sample)).toMatchFileSnapshot(
+    './recordings/failed-refreshes.txt',
+  )
 })
 
 test('valid sensors survive malformed entries in the same response', async (t) => {
@@ -103,7 +132,7 @@ test('valid sensors survive malformed entries in the same response', async (t) =
     data: {
       items: [
         { code: SENSOR_CODES.batterySOC, value: null },
-        { code: String(SENSOR_CODES.batterySOC), value: '71' },
+        { code: '2013021', value: '71' },
         { code: SENSOR_CODES.tireTempFrontLeft, value: null },
         null,
       ],
@@ -145,44 +174,39 @@ test('a command rejected by the local cooldown produces no cloud request', async
   assert.equal(calls.length, 3)
 })
 
-test('the configured interval stays inside the supported Node timer range', (t) => {
-  const { log, config, api, lines } = setup(t, [])
-  const timer = vi.spyOn(global, 'setInterval').mockImplementation(() => {})
-  for (const [refreshInterval, expected] of [
-    [undefined, 900],
-    [NaN, 900],
-    [30, 300],
-    [1200, 1200],
-    [2592000, 2147483],
-  ]) {
-    const platform = new GWMPlatform(log, { ...config, refreshInterval }, api)
-    platform.startStatusPolling()
-    assert.equal(timer.mock.calls.at(-1)[1], expected * 1000)
-    assert.ok(lines.at(-1).includes('every ' + expected + 's'))
-  }
-})
-
-test('legacy intervals remain valid in Homebridge and warn when clamped', (t) => {
+test('legacy intervals remain valid in Homebridge', () => {
   const schema = require('../config.schema.json').schema.properties.refreshInterval
   assert.equal(schema.minimum, 30)
   assert.equal(schema.default, 900)
-  const { log, config, api } = setup(t, [])
-  const warnings = vi.spyOn(log, 'warn')
-  for (const refreshInterval of [30, 299, 300, 900]) {
-    const platform = new GWMPlatform(log, { ...config, refreshInterval }, api)
-    assert.equal(platform.getRefreshInterval(), Math.max(300, refreshInterval))
-  }
-  assert.equal(warnings.mock.calls.length, 2)
-  assert.match(warnings.mock.calls[0][0], /30s.*Using 300s/)
-  assert.match(warnings.mock.calls[1][0], /299s.*Using 300s/)
 })
 
+for (const [refreshInterval, expected] of [
+  [undefined, 900],
+  [NaN, 900],
+  [30, 300],
+  [299, 300],
+  [300, 300],
+  [900, 900],
+  [1200, 1200],
+  [2592000, 2147483],
+]) {
+  test(`discovery polls every ${expected}s for interval ${refreshInterval}`, async (t) => {
+    const { log, config, api, lines } = setup(t, [login, good])
+    const timer = vi.spyOn(global, 'setInterval').mockImplementation(() => {})
+    const warnings = vi.spyOn(log, 'warn')
+    const platform = new GWMPlatform(log, { ...config, refreshInterval }, api)
+    await platform.discoverDevices()
+    assert.equal(timer.mock.calls.at(-1)[1], expected * 1000)
+    assert.ok(lines.at(-1).includes('every ' + expected + 's'))
+    if (refreshInterval < 300) {
+      assert.equal(warnings.mock.calls.length, 1)
+      assert.match(warnings.mock.calls[0][0], new RegExp(refreshInterval + 's.*Using 300s'))
+    } else assert.equal(warnings.mock.calls.length, 0)
+  })
+}
+
 async function startControl(t, name, service, target, current, before, after) {
-  const { dir, calls, log, config } = setup(t, [login, before, { code: '000000' }, after])
-  const { HomebridgeAPI } = require('homebridge/lib/api')
-  const api = new HomebridgeAPI()
-  vi.spyOn(api.user, 'storagePath').mockReturnValue(dir)
-  api.registerPlatformAccessories = () => {}
+  const { api, calls, log, config } = setup(t, [login, before, { code: '000000' }, after])
   const platform = new GWMPlatform(log, config, api)
   vi.spyOn(global, 'setInterval').mockImplementation(() => {})
   await platform.discoverDevices()
