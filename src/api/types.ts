@@ -15,7 +15,7 @@ export interface AuthTokens {
 }
 
 export interface SensorData {
-  code: number
+  code: number | string
   value: string
 }
 
@@ -38,11 +38,11 @@ export interface TireData {
 }
 
 export interface VehicleStatus {
-  doorLocked: boolean
-  trunkClosed: boolean
+  doorLocked?: boolean
+  trunkClosed?: boolean
   batteryLevel: number
   isCharging: boolean
-  acOn: boolean
+  acOn?: boolean
   windowFrontLeftClosed: boolean
   windowFrontRightClosed: boolean
   windowRearLeftClosed: boolean
@@ -76,6 +76,20 @@ export interface CommandResult {
 export interface LastCommand {
   seqNo: string
   timestamp: number
+}
+
+export interface ApiUsageStats {
+  loginRequests: number
+  statusRequests: number
+  statusSuccesses: number
+  statusFailures: number
+  statusResponseBytes: number
+  commandRequests: number
+  commandSuccesses: number
+  commandFailures: number
+  commandResultRequests: number
+  lastStatusRequestAt?: Date
+  lastStatusSuccessAt?: Date
 }
 
 export type DoorAction = 'OPEN' | 'CLOSE'

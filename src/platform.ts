@@ -24,6 +24,13 @@ import { GWMClient } from './api/gwmClient.js'
 import type { GWMConfig, VehicleStatus } from './api/types.js'
 import { PLATFORM_NAME, PLUGIN_NAME } from './settings.js'
 
+type ControlState = 'doorLocked' | 'trunkClosed' | 'acOn'
+
+const COMMAND_REFRESH_DELAY_MS = 60_000
+const DEFAULT_REFRESH_INTERVAL_SECONDS = 900
+const MIN_REFRESH_INTERVAL_SECONDS = 300
+const MAX_REFRESH_INTERVAL_SECONDS = 2_147_483
+
 export class GWMPlatform implements DynamicPlatformPlugin {
   public readonly Service: typeof Service
   public readonly Characteristic: typeof Characteristic
@@ -31,6 +38,8 @@ export class GWMPlatform implements DynamicPlatformPlugin {
   public readonly accessories: Map<string, PlatformAccessory> = new Map()
   public client!: GWMClient
   private vehicleStatus: VehicleStatus | null = null
+  private commandRefresh?: NodeJS.Timeout
+  private readonly controlListeners = new Map<ControlState, () => void>()
 
   constructor(
     public readonly log: Logger,
@@ -42,6 +51,7 @@ export class GWMPlatform implements DynamicPlatformPlugin {
 
     this.log.debug('Initializing GWM platform')
 
+    this.api.on('shutdown', () => clearTimeout(this.commandRefresh))
     this.api.on('didFinishLaunching', () => {
       this.discoverDevices()
     })
@@ -58,9 +68,24 @@ export class GWMPlatform implements DynamicPlatformPlugin {
       password: this.config.password as string,
       vin: this.config.vin as string,
       pin: this.config.pin as string,
-      refreshInterval: (this.config.refreshInterval as number) ?? 60,
       acTemperature: (this.config.acTemperature as number) ?? 22,
     }
+  }
+
+  private getRefreshInterval(): number {
+    const configured = this.config.refreshInterval
+    if (typeof configured !== 'number' || !Number.isFinite(configured)) {
+      return DEFAULT_REFRESH_INTERVAL_SECONDS
+    }
+
+    const floored = Math.floor(configured)
+    if (floored < MIN_REFRESH_INTERVAL_SECONDS) {
+      this.log.warn(
+        `Configured refreshInterval of ${configured}s is below the minimum. Using ${MIN_REFRESH_INTERVAL_SECONDS}s for polling.`,
+      )
+    }
+
+    return Math.min(MAX_REFRESH_INTERVAL_SECONDS, Math.max(MIN_REFRESH_INTERVAL_SECONDS, floored))
   }
 
   getACTemperature(): number {
@@ -85,7 +110,7 @@ export class GWMPlatform implements DynamicPlatformPlugin {
 
     const authenticated = await this.client.authenticate()
     if (!authenticated) {
-      this.log.error('Failed to authenticate with GWM. Please check your credentials.')
+      this.log.error('GWM authentication failed. Status polling has not started.')
       return
     }
 
@@ -95,7 +120,7 @@ export class GWMPlatform implements DynamicPlatformPlugin {
     }
 
     this.registerAccessories(gwmConfig.vin)
-    this.startStatusPolling(gwmConfig.refreshInterval ?? 60)
+    this.startStatusPolling()
   }
 
   private registerAccessories(vin: string): void {
@@ -191,21 +216,44 @@ export class GWMPlatform implements DynamicPlatformPlugin {
     }
   }
 
-  private startStatusPolling(intervalSeconds: number): void {
-    const interval = Math.max(30, intervalSeconds) * 1000
+  scheduleCommandRefresh(): void {
+    clearTimeout(this.commandRefresh)
+    this.commandRefresh = setTimeout(() => this.refreshStatus(), COMMAND_REFRESH_DELAY_MS)
+  }
 
-    setInterval(async () => {
-      try {
-        this.vehicleStatus = await this.client.getStatus()
-        if (this.vehicleStatus) {
-          this.log.debug('Status updated:', JSON.stringify(this.vehicleStatus))
-        }
-      } catch (err) {
-        this.log.error('Status polling failed:', err)
+  onControlUpdate(key: ControlState, listener: () => void): void {
+    this.controlListeners.set(key, listener)
+  }
+
+  getControlState(key: ControlState): boolean {
+    const value = this.getVehicleStatus()?.[key]
+    if (value === undefined) {
+      throw new this.api.hap.HapStatusError(this.api.hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE)
+    }
+    return value
+  }
+
+  private async refreshStatus(): Promise<void> {
+    try {
+      const status = await this.client.getStatus()
+      // Failed requests return the previous sample by reference.
+      if (!status || status === this.vehicleStatus) return
+      this.vehicleStatus = status
+      for (const [key, notify] of this.controlListeners) {
+        if (status[key] !== undefined) notify()
       }
-    }, interval)
+    } catch (err) {
+      this.log.error('Status polling failed:', err)
+    }
+  }
 
-    this.log.info(`Status polling started (every ${intervalSeconds}s)`)
+  private startStatusPolling(): void {
+    const effectiveIntervalSeconds = this.getRefreshInterval()
+    const interval = effectiveIntervalSeconds * 1000
+
+    setInterval(() => this.refreshStatus(), interval)
+
+    this.log.info(`Status polling started (every ${effectiveIntervalSeconds}s)`)
   }
 
   getVehicleStatus(): VehicleStatus | null {

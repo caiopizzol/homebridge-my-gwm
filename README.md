@@ -55,7 +55,7 @@ Add to your Homebridge `config.json`:
       "password": "your-gwm-password",
       "vin": "your-vehicle-vin",
       "pin": "your-remote-command-pin",
-      "refreshInterval": 60
+      "refreshInterval": 900
     }
   ]
 }
@@ -71,8 +71,20 @@ Add to your Homebridge `config.json`:
 | `password` | Yes | - | Your GWM account password |
 | `vin` | Yes | - | Vehicle Identification Number |
 | `pin` | Yes | - | Remote command PIN (from My GWM app) |
-| `refreshInterval` | No | `60` | Status polling interval in seconds (min: 30) |
+| `refreshInterval` | No | `900` | Status polling interval in seconds (30 to 2,147,483). Values below 300 are raised to 300 at runtime. |
 | `tirePressureUnit` | No | `psi` | Tire pressure unit: `psi`, `kPa`, or `bar` |
+
+## Data usage and freshness
+
+After login, the plugin fetches one status report at startup and shares it across all accessories. HomeKit reads use that cache. Polling defaults to 15 minutes. Existing intervals under 5 minutes increase to 5 minutes on upgrade. A failed refresh leaves the previous sample in place, so readings can be older than the polling interval. Check the car directly for safety-critical decisions.
+
+When GWM accepts a door, trunk or A/C command, Homebridge requests one extra status report about a minute later. Commands close together share one follow-up. After each successful refresh, Homebridge sends the reported door, trunk and A/C states to HomeKit, even if the command had a different result. A missing control reading is unavailable. Accepting a command does not confirm that the car carried it out.
+
+Homebridge logs a `GWM API usage` summary after the first status request and every tenth request. Totals reset when the plugin restarts. They include login attempts, status successes and failures, command submissions and result checks. The previous cache age measures time since the last local refresh. GWM may have sampled the vehicle earlier.
+
+`estimated_status_bytes` counts UTF-8 bytes of reserialized JSON or text for status responses returned by the HTTP client. It excludes HTTP errors, headers, transport overhead and other endpoints. Only the vehicle's plan meter can show billed usage.
+
+To compare daily usage, confirm polling has started, record the meter, and check it again after 24 hours with similar driving and multimedia use. A 900-second interval schedules 96 polls per day, compared with 2,880 at the old 30-second minimum. Exclude periods when login or polling failed.
 
 ## Usage
 
@@ -97,6 +109,8 @@ The GWM API enforces a 60-second cooldown between commands. If you send commands
 ## Troubleshooting
 
 ### Authentication Failed
+- Check for a polling startup message. Homebridge can show a healthy child bridge even when GWM login failed.
+- For HTTP 418, pause retries and verify access in My GWM before restarting.
 - Verify your email and password are correct
 - Ensure you can log into the My GWM app
 

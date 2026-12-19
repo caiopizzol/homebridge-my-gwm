@@ -31,11 +31,18 @@ export class TrunkAccessory {
       .getCharacteristic(this.platform.Characteristic.LockTargetState)
       .onGet(this.getTrunkState.bind(this))
       .onSet(this.setTrunkState.bind(this))
+
+    this.platform.onControlUpdate('trunkClosed', this.pushReportedState.bind(this))
+  }
+
+  private pushReportedState(): void {
+    const state = this.getTrunkState()
+    this.service.updateCharacteristic(this.platform.Characteristic.LockCurrentState, state)
+    this.service.updateCharacteristic(this.platform.Characteristic.LockTargetState, state)
   }
 
   private getTrunkState(): CharacteristicValue {
-    const status = this.platform.getVehicleStatus()
-    const isClosed = status?.trunkClosed ?? true
+    const isClosed = this.platform.getControlState('trunkClosed')
 
     this.platform.log.debug('Trunk state:', isClosed ? 'SECURED' : 'UNSECURED')
 
@@ -58,6 +65,6 @@ export class TrunkAccessory {
       )
     }
 
-    this.service.updateCharacteristic(this.platform.Characteristic.LockCurrentState, value)
+    this.platform.scheduleCommandRefresh()
   }
 }
