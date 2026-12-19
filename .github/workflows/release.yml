@@ -10,7 +10,9 @@ on:
       - 'certs/**'
       - 'package.json'
       - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
       - 'tsconfig.json'
+      - 'vite.config.ts'
       - 'README.md'
 
 jobs:
@@ -18,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       # The local pre-push hook rebases while semantic-release has an uncommitted version change.
-      HUSKY: '0'
+      VP_GIT_HOOKS: '0'
     permissions:
       contents: write
       issues: write
@@ -31,25 +33,23 @@ jobs:
           persist-credentials: false
 
       - uses: pnpm/action-setup@v4
-        with:
-          version: 10
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
           cache: 'pnpm'
 
       - name: Install dependencies
-        run: pnpm install
+        run: pnpm install --frozen-lockfile
 
       - name: Check (lint + format)
-        run: pnpm check
+        run: pnpm run check
 
       - name: Type check
-        run: pnpm typecheck
+        run: pnpm run typecheck
 
       - name: Build
-        run: pnpm build
+        run: pnpm run build
 
       - name: Release
         env:
