@@ -35,7 +35,7 @@ function readTokenPair(value: unknown): Pick<AuthTokens, 'accessToken' | 'refres
   if (!isRecord(value)) return null
   const { accessToken, refreshToken } = value
   if (typeof accessToken !== 'string' || !accessToken) return null
-  if (refreshToken !== undefined && typeof refreshToken !== 'string') return null
+  if (refreshToken != null && typeof refreshToken !== 'string') return null
   return { accessToken, refreshToken: refreshToken ?? '' }
 }
 

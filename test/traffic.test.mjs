@@ -6,7 +6,7 @@ afterEach(() => {
   vi.useRealTimers()
 })
 const assert = require('node:assert/strict')
-const { mkdtempSync, rmSync } = require('node:fs')
+const { mkdtempSync, readFileSync, rmSync, writeFileSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 const axios = require('axios')
@@ -302,32 +302,53 @@ test('non-string credentials stop discovery before login', async (t) => {
   assert.match(lines.at(-1), /Missing required configuration/)
 })
 
-test('an unexpired cache from a login without a refresh token avoids another login', async (t) => {
-  const { dir, log, config, calls } = setup(t, [good])
-  const cached = { accessToken: 'test-token', expiresAt: Date.now() + 3600000 }
-  require('node:fs').writeFileSync(join(dir, 'gwm-tokens.json'), JSON.stringify(cached))
+test('login accepts a null refresh token and caches it as an empty string', async (t) => {
+  const { dir, log, config } = setup(t, [
+    { data: { accessToken: 'test-token', refreshToken: null } },
+    good,
+  ])
   const client = new GWMClient(config, log, dir)
   assert.equal((await client.getStatus())?.batteryLevel, 62)
-  assert.equal(client.getApiUsageStats().loginRequests, 0)
-  assert.equal(calls.length, 1)
+  const cached = JSON.parse(readFileSync(join(dir, 'gwm-tokens.json'), 'utf8'))
+  assert.equal(cached.refreshToken, '')
 })
+
+for (const refreshToken of [undefined, null]) {
+  test(`an unexpired cache with refreshToken ${refreshToken} avoids another login`, async (t) => {
+    const { dir, log, config, calls } = setup(t, [good])
+    const cached = { accessToken: 'test-token', refreshToken, expiresAt: Date.now() + 3600000 }
+    writeFileSync(join(dir, 'gwm-tokens.json'), JSON.stringify(cached))
+    const client = new GWMClient(config, log, dir)
+    assert.equal((await client.getStatus())?.batteryLevel, 62)
+    assert.equal(client.getApiUsageStats().loginRequests, 0)
+    assert.equal(calls.length, 1)
+  })
+}
 
 test('a malformed token cache requires a fresh login', async (t) => {
   const { dir, log, config, calls } = setup(t, [login])
   const invalid = { accessToken: {}, refreshToken: 'test-refresh', expiresAt: Date.now() + 3600000 }
-  require('node:fs').writeFileSync(join(dir, 'gwm-tokens.json'), JSON.stringify(invalid))
+  writeFileSync(join(dir, 'gwm-tokens.json'), JSON.stringify(invalid))
   assert.equal(await new GWMClient(config, log, dir).authenticate(), true)
   assert.equal(calls.length, 1)
   assert.equal(await new GWMClient(config, log, dir).authenticate(), true)
   assert.equal(calls.length, 1)
 })
 
-test('invalid login data cannot authorize a status request', async (t) => {
-  const { dir, log, config, calls } = setup(t, [{ data: { accessToken: 123 } }])
-  const client = new GWMClient(config, log, dir)
-  assert.equal(await client.getStatus(), null)
-  assert.equal(calls.length, 1)
-})
+for (const data of [
+  { accessToken: 123 },
+  { accessToken: 'test-token', refreshToken: 0 },
+  { accessToken: 'test-token', refreshToken: false },
+  { accessToken: 'test-token', refreshToken: {} },
+  { accessToken: 'test-token', refreshToken: [] },
+]) {
+  test(`invalid login data ${JSON.stringify(data)} cannot authorize a status request`, async (t) => {
+    const { dir, log, config, calls } = setup(t, [{ data }])
+    const client = new GWMClient(config, log, dir)
+    assert.equal(await client.getStatus(), null)
+    assert.equal(calls.length, 1)
+  })
+}
 
 test('missing token expiration falls back to one hour with a one-minute renewal window', async (t) => {
   vi.useFakeTimers({ toFake: ['Date'] })
