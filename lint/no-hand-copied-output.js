@@ -1,5 +1,6 @@
 const EXACT_MATCHERS = new Set(['toBe', 'toEqual', 'toStrictEqual', 'toContain'])
 const EXPECT_MODIFIERS = new Set(['not', 'resolves', 'rejects'])
+const ASSERT_METHODS = new Set(['equal', 'strictEqual', 'deepEqual', 'deepStrictEqual'])
 const COPIED_LINES = 4
 
 function propertyName(node) {
@@ -10,6 +11,10 @@ function propertyName(node) {
 }
 
 const isNullLiteral = (node) => node.type === 'Literal' && node.raw === 'null'
+
+const isStaticString = (node) =>
+  (node?.type === 'Literal' && typeof node.value === 'string') ||
+  (node?.type === 'TemplateLiteral' && node.expressions.length === 0)
 
 function writtenText(node) {
   if (node.type === 'Literal') {
@@ -43,10 +48,12 @@ function writtenText(node) {
   return ''
 }
 
-const outputLines = (node) =>
-  writtenText(node)
-    .split('\n')
-    .filter((line) => line.trim() !== '').length
+function outputLines(node) {
+  if (node.type === 'ArrayExpression' && !node.elements.every(isStaticString)) return 0
+  const text =
+    node.type === 'ArrayExpression' ? node.elements.map(writtenText).join('\n') : writtenText(node)
+  return text.trim().split(/\r\n?|\n/).length
+}
 
 function onExpect(node) {
   let receiver = node
@@ -63,6 +70,15 @@ function onExpect(node) {
   )
 }
 
+function expectedValue({ callee, arguments: args }) {
+  if (callee.type !== 'MemberExpression') return
+  const method = propertyName(callee)
+  const { object } = callee
+  if (ASSERT_METHODS.has(method) && object.type === 'Identifier' && object.name === 'assert')
+    return args[1]
+  if (EXACT_MATCHERS.has(method) && onExpect(object)) return args[0]
+}
+
 const noHandCopiedOutput = {
   meta: {
     type: 'suggestion',
@@ -74,10 +90,7 @@ const noHandCopiedOutput = {
   create(context) {
     return {
       CallExpression(node) {
-        if (node.callee.type !== 'MemberExpression') return
-        if (!EXACT_MATCHERS.has(propertyName(node.callee) ?? '')) return
-        if (!onExpect(node.callee.object)) return
-        const [expected] = node.arguments
+        const expected = expectedValue(node)
         if (expected && outputLines(expected) >= COPIED_LINES)
           context.report({ messageId: 'copied', node: expected })
       },
