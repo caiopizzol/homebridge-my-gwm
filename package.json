@@ -6,6 +6,7 @@
   "types": "dist/index.d.ts",
   "scripts": {
     "build": "tsc",
+    "test": "pnpm run build && node --test test/*.test.cjs",
     "watch": "tsc --watch",
     "check": "biome check --write src/",
     "typecheck": "tsc --noEmit",

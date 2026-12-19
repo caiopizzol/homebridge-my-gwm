@@ -78,6 +78,20 @@ export interface LastCommand {
   timestamp: number
 }
 
+export interface ApiUsageStats {
+  loginRequests: number
+  statusRequests: number
+  statusSuccesses: number
+  statusFailures: number
+  statusResponseBytes: number
+  commandRequests: number
+  commandSuccesses: number
+  commandFailures: number
+  commandResultRequests: number
+  lastStatusRequestAt?: Date
+  lastStatusSuccessAt?: Date
+}
+
 export type DoorAction = 'OPEN' | 'CLOSE'
 export type TrunkAction = 'OPEN' | 'CLOSE'
 export type ACAction = 'ON' | 'OFF'

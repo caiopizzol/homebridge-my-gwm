@@ -15,6 +15,7 @@ import {
 } from './constants.js'
 import type {
   ACAction,
+  ApiUsageStats,
   AuthTokens,
   CommandResult,
   DoorAction,
@@ -34,6 +35,17 @@ export class GWMClient {
   private httpsAgent: https.Agent
   private lastCommand: LastCommand | null = null
   private cachedStatus: VehicleStatus | null = null
+  private readonly usage: ApiUsageStats = {
+    loginRequests: 0,
+    statusRequests: 0,
+    statusSuccesses: 0,
+    statusFailures: 0,
+    statusResponseBytes: 0,
+    commandRequests: 0,
+    commandSuccesses: 0,
+    commandFailures: 0,
+    commandResultRequests: 0,
+  }
 
   constructor(config: GWMConfig, log: Logger, storagePath: string) {
     this.config = config
@@ -129,6 +141,7 @@ export class GWMClient {
     }
 
     this.log.info('Authenticating with GWM...')
+    this.usage.loginRequests += 1
 
     try {
       const response = await axios.post(
@@ -188,114 +201,110 @@ export class GWMClient {
     })
   }
 
-  async getStatus(): Promise<VehicleStatus | null> {
+  private async requestStatus(): Promise<VehicleStatusResponse | null> {
     if (!(await this.authenticate())) {
       return null
     }
-
+    this.usage.statusRequests += 1
+    this.usage.lastStatusRequestAt = new Date()
     try {
       const client = this.createApiClient()
       const response = await client.get<VehicleStatusResponse>(
         `/vehicle/getLastStatus?vin=${this.config.vin}&flag=true`,
       )
-
-      if (!response.data?.data?.items) {
+      const body = response.data
+      if (body != null) {
+        const serialized = typeof body === 'string' ? body : JSON.stringify(body)
+        if (serialized) this.usage.statusResponseBytes += Buffer.byteLength(serialized, 'utf8')
+      }
+      const items = response.data?.data?.items
+      const hasValidItems =
+        Array.isArray(items) &&
+        items.length > 0 &&
+        items.every(
+          (item) =>
+            item !== null &&
+            typeof item === 'object' &&
+            (typeof item.code === 'number' || typeof item.code === 'string') &&
+            typeof item.value === 'string',
+        )
+      if (!hasValidItems) {
+        this.usage.statusFailures += 1
         this.log.warn('No vehicle data in response')
         return null
       }
-
-      const items = response.data.data.items
-
-      const findValue = (code: number): string | undefined => {
-        return items.find((item) => String(item.code) === String(code))?.value
-      }
-
-      const batteryRaw = findValue(SENSOR_CODES.batterySOC)
-      const chargingRaw = findValue(SENSOR_CODES.chargingStatus)
-
-      this.cachedStatus = {
-        doorLocked: findValue(SENSOR_CODES.doorLock) === '0',
-        trunkClosed: findValue(SENSOR_CODES.trunkState) === '0',
-        batteryLevel: batteryRaw ? Number(batteryRaw) : 0,
-        isCharging: chargingRaw === '1',
-        acOn: findValue(SENSOR_CODES.acStatus) === '1',
-        // Windows: "1" = closed, "2" = open, "3" = partially open
-        windowFrontLeftClosed: findValue(SENSOR_CODES.windowFrontLeft) === '1',
-        windowFrontRightClosed: findValue(SENSOR_CODES.windowFrontRight) === '1',
-        windowRearLeftClosed: findValue(SENSOR_CODES.windowRearLeft) === '1',
-        windowRearRightClosed: findValue(SENSOR_CODES.windowRearRight) === '1',
-        // Sunroof: "3" = closed
-        sunroofClosed: findValue(SENSOR_CODES.sunroof) === '3',
-        latitude: response.data.data.latitude
-          ? Number.parseFloat(response.data.data.latitude)
-          : undefined,
-        longitude: response.data.data.longitude
-          ? Number.parseFloat(response.data.data.longitude)
-          : undefined,
-        lastUpdated: new Date(),
-        // Range & fuel
-        evRange: Number(findValue(SENSOR_CODES.evRange)) || 0,
-        gasRange: Number(findValue(SENSOR_CODES.gasRange)) || 0,
-        fuelLevel: Number(findValue(SENSOR_CODES.fuelLevel)) || 0,
-        // Battery
-        auxiliaryBattery: Number(findValue(SENSOR_CODES.auxiliaryBattery)) || 0,
-        // Odometer
-        odometer: Number(findValue(SENSOR_CODES.odometer)) || 0,
-        // Charging (1 = connected)
-        chargerConnected: String(findValue(SENSOR_CODES.chargerConnected)) === '1',
-        // Tire monitoring
-        tirePressures: {
-          frontLeft: Number(findValue(SENSOR_CODES.tirePressureFrontLeft)) || 0,
-          frontRight: Number(findValue(SENSOR_CODES.tirePressureFrontRight)) || 0,
-          rearLeft: Number(findValue(SENSOR_CODES.tirePressureRearLeft)) || 0,
-          rearRight: Number(findValue(SENSOR_CODES.tirePressureRearRight)) || 0,
-        },
-        tireTemperatures: {
-          frontLeft: Number(findValue(SENSOR_CODES.tireTempFrontLeft)) || 0,
-          frontRight: Number(findValue(SENSOR_CODES.tireTempFrontRight)) || 0,
-          rearLeft: Number(findValue(SENSOR_CODES.tireTempRearLeft)) || 0,
-          rearRight: Number(findValue(SENSOR_CODES.tireTempRearRight)) || 0,
-        },
-      }
-
-      this.log.debug(
-        `Status: doors=${this.cachedStatus.doorLocked ? 'locked' : 'unlocked'}, ` +
-          `trunk=${this.cachedStatus.trunkClosed ? 'closed' : 'open'}, ` +
-          `battery=${this.cachedStatus.batteryLevel}%, ` +
-          `charging=${this.cachedStatus.isCharging}, ` +
-          `ac=${this.cachedStatus.acOn}`,
-      )
-
-      return this.cachedStatus
+      this.usage.statusSuccesses += 1
+      this.usage.lastStatusSuccessAt = new Date()
+      return response.data
     } catch (err: unknown) {
-      const axiosErr = err as { response?: { status?: number; data?: unknown }; message?: string }
-      if (axiosErr.response) {
-        this.log.error(`Failed to get status: ${axiosErr.response.status}`)
-      } else {
-        this.log.error('Failed to get status:', axiosErr.message)
-      }
-      return this.cachedStatus
+      this.usage.statusFailures += 1
+      const axiosErr = err as { response?: { status?: number }; message?: string }
+      if (axiosErr.response) this.log.error(`Failed to get status: ${axiosErr.response.status}`)
+      else this.log.error('Failed to get status:', axiosErr.message)
+      return null
+    } finally {
+      this.logUsageSummary()
     }
+  }
+
+  async getStatus(): Promise<VehicleStatus | null> {
+    const responseData = await this.requestStatus()
+    if (!responseData) return this.cachedStatus
+    const items = responseData.data.items
+    const findValue = (code: number): string | undefined =>
+      items.find((item) => String(item.code) === String(code))?.value
+    const batteryRaw = findValue(SENSOR_CODES.batterySOC)
+    const chargingRaw = findValue(SENSOR_CODES.chargingStatus)
+    this.cachedStatus = {
+      doorLocked: findValue(SENSOR_CODES.doorLock) === '0',
+      trunkClosed: findValue(SENSOR_CODES.trunkState) === '0',
+      batteryLevel: batteryRaw ? Number(batteryRaw) : 0,
+      isCharging: chargingRaw === '1',
+      acOn: findValue(SENSOR_CODES.acStatus) === '1',
+      windowFrontLeftClosed: findValue(SENSOR_CODES.windowFrontLeft) === '1',
+      windowFrontRightClosed: findValue(SENSOR_CODES.windowFrontRight) === '1',
+      windowRearLeftClosed: findValue(SENSOR_CODES.windowRearLeft) === '1',
+      windowRearRightClosed: findValue(SENSOR_CODES.windowRearRight) === '1',
+      sunroofClosed: findValue(SENSOR_CODES.sunroof) === '3',
+      latitude: responseData.data.latitude
+        ? Number.parseFloat(responseData.data.latitude)
+        : undefined,
+      longitude: responseData.data.longitude
+        ? Number.parseFloat(responseData.data.longitude)
+        : undefined,
+      lastUpdated: new Date(),
+      evRange: Number(findValue(SENSOR_CODES.evRange)) || 0,
+      gasRange: Number(findValue(SENSOR_CODES.gasRange)) || 0,
+      fuelLevel: Number(findValue(SENSOR_CODES.fuelLevel)) || 0,
+      auxiliaryBattery: Number(findValue(SENSOR_CODES.auxiliaryBattery)) || 0,
+      odometer: Number(findValue(SENSOR_CODES.odometer)) || 0,
+      chargerConnected: String(findValue(SENSOR_CODES.chargerConnected)) === '1',
+      tirePressures: {
+        frontLeft: Number(findValue(SENSOR_CODES.tirePressureFrontLeft)) || 0,
+        frontRight: Number(findValue(SENSOR_CODES.tirePressureFrontRight)) || 0,
+        rearLeft: Number(findValue(SENSOR_CODES.tirePressureRearLeft)) || 0,
+        rearRight: Number(findValue(SENSOR_CODES.tirePressureRearRight)) || 0,
+      },
+      tireTemperatures: {
+        frontLeft: Number(findValue(SENSOR_CODES.tireTempFrontLeft)) || 0,
+        frontRight: Number(findValue(SENSOR_CODES.tireTempFrontRight)) || 0,
+        rearLeft: Number(findValue(SENSOR_CODES.tireTempRearLeft)) || 0,
+        rearRight: Number(findValue(SENSOR_CODES.tireTempRearRight)) || 0,
+      },
+    }
+    return this.cachedStatus
   }
 
   getCachedStatus(): VehicleStatus | null {
     return this.cachedStatus
   }
 
-  async getRawStatus(): Promise<{ items: Array<{ code: number; value: string }> } | null> {
-    if (!(await this.authenticate())) {
-      return null
-    }
+  getApiUsageStats(): ApiUsageStats {
+    return structuredClone(this.usage)
+  }
 
-    try {
-      const client = this.createApiClient()
-      const response = await client.get<VehicleStatusResponse>(
-        `/vehicle/getLastStatus?vin=${this.config.vin}&flag=true`,
-      )
-      return response.data?.data ?? null
-    } catch {
-      return null
-    }
+  async getRawStatus(): Promise<{ items: Array<{ code: number; value: string }> } | null> {
+    return (await this.requestStatus())?.data ?? null
   }
 
   private canSendCommand(): boolean {
@@ -313,6 +322,7 @@ export class GWMClient {
     }
 
     try {
+      this.usage.commandResultRequests += 1
       const client = this.createApiClient()
       const response = await client.get(
         `/vehicle/getRemoteCtrlResultT5?seqNo=${seqNo}&vin=${this.config.vin}`,
@@ -325,8 +335,8 @@ export class GWMClient {
         }
       }
       return null
-    } catch (err) {
-      this.log.error('Failed to get command result:', err)
+    } catch {
+      this.log.error('Failed to get command result')
       return null
     }
   }
@@ -368,23 +378,27 @@ export class GWMClient {
     }
 
     try {
+      this.usage.commandRequests += 1
       const client = this.createApiClient()
       const response = await client.post('/vehicle/T5/sendCmd', payload)
 
       this.lastCommand = { seqNo, timestamp: Date.now() }
 
       if (response.data?.code === '000000') {
+        this.usage.commandSuccesses += 1
         this.log.info('Command executed successfully')
         return { result: true, message: 'Command sent' }
       }
 
       this.log.warn(`Command failed: ${response.data?.description || 'Unknown error'}`)
+      this.usage.commandFailures += 1
       return {
         result: false,
         message: response.data?.description ?? 'Unknown error',
         code: response.data?.code,
       }
     } catch (err: unknown) {
+      this.usage.commandFailures += 1
       const axiosErr = err as { response?: { status?: number; data?: unknown }; message?: string }
       if (axiosErr.response) {
         this.log.error(`Command failed: ${axiosErr.response.status}`)
@@ -392,6 +406,25 @@ export class GWMClient {
         this.log.error('Command failed:', axiosErr.message)
       }
       return { result: false, message: 'Command failed' }
+    }
+  }
+
+  private logUsageSummary(): void {
+    if (this.usage.statusRequests === 1 || this.usage.statusRequests % 10 === 0) {
+      const age = this.cachedStatus
+        ? Math.floor((Date.now() - this.cachedStatus.lastUpdated.getTime()) / 1000)
+        : 'unknown'
+      this.log.info(
+        `GWM API usage: logins=${this.usage.loginRequests}, ` +
+          `status_requests=${this.usage.statusRequests}, ` +
+          `status_successes=${this.usage.statusSuccesses}, ` +
+          `status_failures=${this.usage.statusFailures}, ` +
+          `estimated_status_bytes=${this.usage.statusResponseBytes}, ` +
+          `commands=${this.usage.commandRequests}, ` +
+          `command_successes=${this.usage.commandSuccesses}, ` +
+          `command_failures=${this.usage.commandFailures}, ` +
+          `command_results=${this.usage.commandResultRequests}, previous_cache_age_s=${age}`,
+      )
     }
   }
 

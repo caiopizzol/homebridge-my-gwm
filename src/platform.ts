@@ -24,6 +24,10 @@ import { GWMClient } from './api/gwmClient.js'
 import type { GWMConfig, VehicleStatus } from './api/types.js'
 import { PLATFORM_NAME, PLUGIN_NAME } from './settings.js'
 
+const DEFAULT_REFRESH_INTERVAL_SECONDS = 900
+const MIN_REFRESH_INTERVAL_SECONDS = 300
+const MAX_REFRESH_INTERVAL_SECONDS = 2_147_483
+
 export class GWMPlatform implements DynamicPlatformPlugin {
   public readonly Service: typeof Service
   public readonly Characteristic: typeof Characteristic
@@ -58,9 +62,18 @@ export class GWMPlatform implements DynamicPlatformPlugin {
       password: this.config.password as string,
       vin: this.config.vin as string,
       pin: this.config.pin as string,
-      refreshInterval: (this.config.refreshInterval as number) ?? 60,
       acTemperature: (this.config.acTemperature as number) ?? 22,
     }
+  }
+
+  private getRefreshInterval(): number {
+    const configured = this.config.refreshInterval
+    return typeof configured === 'number' && Number.isFinite(configured)
+      ? Math.min(
+          MAX_REFRESH_INTERVAL_SECONDS,
+          Math.max(MIN_REFRESH_INTERVAL_SECONDS, Math.floor(configured)),
+        )
+      : DEFAULT_REFRESH_INTERVAL_SECONDS
   }
 
   getACTemperature(): number {
@@ -85,7 +98,7 @@ export class GWMPlatform implements DynamicPlatformPlugin {
 
     const authenticated = await this.client.authenticate()
     if (!authenticated) {
-      this.log.error('Failed to authenticate with GWM. Please check your credentials.')
+      this.log.error('GWM authentication failed. Status polling has not started.')
       return
     }
 
@@ -95,7 +108,7 @@ export class GWMPlatform implements DynamicPlatformPlugin {
     }
 
     this.registerAccessories(gwmConfig.vin)
-    this.startStatusPolling(gwmConfig.refreshInterval ?? 60)
+    this.startStatusPolling()
   }
 
   private registerAccessories(vin: string): void {
@@ -191,21 +204,19 @@ export class GWMPlatform implements DynamicPlatformPlugin {
     }
   }
 
-  private startStatusPolling(intervalSeconds: number): void {
-    const interval = Math.max(30, intervalSeconds) * 1000
+  private startStatusPolling(): void {
+    const effectiveIntervalSeconds = this.getRefreshInterval()
+    const interval = effectiveIntervalSeconds * 1000
 
     setInterval(async () => {
       try {
         this.vehicleStatus = await this.client.getStatus()
-        if (this.vehicleStatus) {
-          this.log.debug('Status updated:', JSON.stringify(this.vehicleStatus))
-        }
       } catch (err) {
         this.log.error('Status polling failed:', err)
       }
     }, interval)
 
-    this.log.info(`Status polling started (every ${intervalSeconds}s)`)
+    this.log.info(`Status polling started (every ${effectiveIntervalSeconds}s)`)
   }
 
   getVehicleStatus(): VehicleStatus | null {

@@ -1,0 +1,113 @@
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const { mkdtempSync, rmSync } = require('node:fs')
+const { tmpdir } = require('node:os')
+const { join } = require('node:path')
+const axios = require('axios')
+const { GWMPlatform } = require('../dist/platform.js')
+const { SENSOR_CODES } = require('../dist/api/constants.js')
+const { GWMClient } = require('../dist/api/gwmClient.js')
+
+function setup(t, responses) {
+  const dir = mkdtempSync(join(tmpdir(), 'gwm-test-'))
+  const original = axios.defaults.adapter
+  t.after(() => {
+    axios.defaults.adapter = original
+    rmSync(dir, { recursive: true, force: true })
+  })
+  const calls = []
+  const lines = []
+  const record = (...args) => lines.push(args.join(' '))
+  const log = { debug: record, info: record, warn: record, error: record }
+  const config = { username: 'test-user', password: 'test-password', vin: 'test-vin', pin: 'test-pin' }
+  const api = { on() {}, hap: {}, user: { storagePath: () => dir } }
+  axios.defaults.adapter = async (config) => {
+    calls.push(config.url)
+    const data = responses.shift()
+    if (data instanceof Error) throw data
+    return { data, status: 200, headers: {}, config }
+  }
+  return { dir, calls, lines, log, config, api }
+}
+
+const login = { data: { accessToken: 'test-token', refreshToken: 'test-refresh' } }
+const good = {
+  data: {
+    latitude: '12.345678',
+    items: [
+      { code: String(SENSOR_CODES.batterySOC), value: '62' },
+      { code: SENSOR_CODES.tireTempFrontRight, value: '31' },
+      { code: SENSOR_CODES.tireTempRearRight, value: '29' },
+    ],
+  },
+  message: 'veículo',
+}
+
+test('one login and one shared status request serve cached reads, raw requests count separately', async t => {
+  const { dir, calls, lines, log, config, api } = setup(t, [login, good, good])
+  const platform = new GWMPlatform(log, config, api)
+  const client = new GWMClient(config, log, dir)
+  platform.client = client
+  const status = await client.getStatus()
+  assert.equal(status.batteryLevel, 62)
+  assert.equal(status.tireTemperatures.frontRight, 31)
+  assert.equal(status.tireTemperatures.rearRight, 29)
+  for (let i = 0; i < 23; i++) assert.equal(platform.getVehicleStatus(), status)
+  assert.equal(calls.length, 2)
+  assert.deepEqual(await client.getRawStatus(), good.data)
+  const usage = client.getApiUsageStats()
+  assert.equal(usage.statusRequests, 2)
+  assert.equal(usage.loginRequests, 1)
+  assert.equal(usage.statusSuccesses, 2)
+  assert.equal(usage.statusResponseBytes, 2 * Buffer.byteLength(JSON.stringify(good)))
+  assert.equal(lines.filter(line => line.includes('GWM API usage')).length, 1)
+  assert.doesNotMatch(lines.join(' '), /test-|12\.345678|veículo/)
+})
+
+test('malformed and failed requests retain the last sample and log failures at request ten', async t => {
+  const bad = [{}, [], [null], [{ code: null, value: null }], [{ code: 1, value: {} }],
+    [{ code: {}, value: '1' }], null, false].map(items => ({ data: { items } }))
+  const { dir, lines, log, config } = setup(t, [login, good, ...bad, new Error('offline')])
+  const client = new GWMClient(config, log, dir)
+  const sample = await client.getStatus()
+  const initial = client.getApiUsageStats()
+  for (let i = 0; i < 9; i++) assert.equal(await client.getStatus(), sample)
+  const usage = client.getApiUsageStats()
+  assert.equal(usage.statusFailures, 9)
+  assert.equal(usage.statusSuccesses, 1)
+  assert.deepEqual(usage.lastStatusSuccessAt, initial.lastStatusSuccessAt)
+  assert.match(lines.join(' '), /status_requests=10, status_successes=1, status_failures=9/)
+})
+
+test('failed authentication leaves polling stopped and counts no status requests', async t => {
+  const { log, config, api, lines, calls } = setup(t, [Object.assign(new Error(), { response: { status: 418 } })])
+  const platform = new GWMPlatform(log, config, api)
+  await platform.discoverDevices()
+  assert.equal(calls.length, 1)
+  assert.equal(platform.client.getApiUsageStats().statusRequests, 0)
+  assert.match(lines.join(' '), /418.*polling has not started/)
+})
+
+test('a command rejected by the local cooldown produces no cloud request', async t => {
+  const { dir, calls, log, config } = setup(t, [login, { code: '000000' }, { data: [] }])
+  const client = new GWMClient(config, log, dir)
+  assert.equal((await client.controlDoors('CLOSE')).result, true)
+  assert.equal((await client.controlDoors('OPEN')).result, false)
+  await client.getCommandResult(client.getLastSeqNo())
+  const usage = client.getApiUsageStats()
+  assert.equal(usage.commandRequests, 1)
+  assert.equal(usage.commandSuccesses, 1)
+  assert.equal(usage.commandResultRequests, 1)
+  assert.equal(calls.length, 3)
+})
+
+test('the configured interval stays inside the supported Node timer range', t => {
+  const { log, config, api, lines } = setup(t, [])
+  const timer = t.mock.method(global, 'setInterval', () => {})
+  for (const [refreshInterval, expected] of [[undefined, 900], [NaN, 900], [30, 300], [1200, 1200], [2592000, 2147483]]) {
+    const platform = new GWMPlatform(log, { ...config, refreshInterval }, api)
+    platform.startStatusPolling()
+    assert.equal(timer.mock.calls.at(-1).arguments[1], expected * 1000)
+    assert.ok(lines.at(-1).includes('every ' + expected + 's'))
+  }
+})

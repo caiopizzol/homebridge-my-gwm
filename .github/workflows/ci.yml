@@ -28,5 +28,5 @@ jobs:
       - name: Type check
         run: pnpm typecheck
 
-      - name: Build
-        run: pnpm build
+      - name: Build and test
+        run: pnpm test
