@@ -60,7 +60,7 @@ export class GWMPlatform implements DynamicPlatformPlugin {
   public readonly Characteristic: typeof Characteristic
 
   public readonly accessories: Map<string, PlatformAccessory> = new Map()
-  public client?: GWMClient
+  private client?: GWMClient
   public readonly config: PlatformSettings
   private vehicleStatus: VehicleStatus | null = null
   private commandRefresh?: NodeJS.Timeout
@@ -83,7 +83,7 @@ export class GWMPlatform implements DynamicPlatformPlugin {
     })
   }
 
-  getClient(): GWMClient {
+  getClient(): Pick<GWMClient, 'controlDoors' | 'controlTrunk' | 'controlAC'> {
     if (!this.client) throw new Error('GWM client is not initialized')
     return this.client
   }
