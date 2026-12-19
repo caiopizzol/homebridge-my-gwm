@@ -238,6 +238,34 @@ test('only an accepted command ends the status pause early for a follow-up read'
   assert.equal(calls.length, 5)
 })
 
+test('a scheduled refresh and HomeKit lock share one sign-in after expiry', async (t) => {
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'setTimeout', 'clearTimeout'] })
+  const pending = Promise.withResolvers()
+  const { log, config, api, calls, requests } = setup(t, [
+    login,
+    good,
+    pending.promise,
+    good,
+    { code: '000000' },
+  ])
+  const platform = new GWMPlatform(log, { ...config, refreshInterval: 3600 }, api)
+  await platform.discoverDevices()
+  const door = platform.accessories.get(api.hap.uuid.generate(config.vin + '-door-lock'))
+  const target = door
+    .getService(api.hap.Service.LockMechanism)
+    .getCharacteristic(api.hap.Characteristic.LockTargetState)
+
+  await vi.advanceTimersByTimeAsync(3_600_000)
+  const lock = target.handleSetRequest(1)
+  pending.resolve({ data: { accessToken: 'renewed' } })
+  await lock
+  await vi.advanceTimersByTimeAsync(0)
+  assert.deepEqual(calls, [calls[0], calls[1], calls[0], calls[1], '/vehicle/T5/sendCmd'])
+  assert.equal(platform.client.getApiUsageStats().loginRequests, 2)
+  for (const request of requests.slice(3))
+    assert.equal(request.headers.get('accessToken'), 'renewed')
+})
+
 test('a rejected login preserves the expired session and stops before a vehicle read', async (t) => {
   const { dir, log, config, calls, lines } = setup(t, [
     { code: '308103', description: 'private response', data: login.data },
