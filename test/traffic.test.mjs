@@ -343,12 +343,14 @@ test('a failed command request releases the controls without recording a sequenc
 })
 
 for (const phase of ['login', 'command']) {
-  test(`a ${phase} timeout releases the controls and ignores a late response`, async (t) => {
+  const outcome = phase === 'login' ? 'allows immediate retry' : 'starts the cooldown'
+  test(`a ${phase} timeout ignores a late response and ${outcome}`, async (t) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
     const pending = Promise.withResolvers()
     const ok = { code: '000000' }
     const responses =
       phase === 'login' ? [pending.promise, login, ok] : [login, pending.promise, ok]
-    const { dir, log, config } = setup(t, responses)
+    const { dir, log, config, requests } = setup(t, responses)
     const client = new GWMClient(config, log, dir)
     if (phase === 'command') await client.authenticate()
     const deadline = new AbortController()
@@ -356,11 +358,22 @@ for (const phase of ['login', 'command']) {
     const first = client.controlDoors('CLOSE')
     await new Promise(setImmediate)
     expect(timeout).toHaveBeenCalledExactlyOnceWith(15_000)
+    vi.setSystemTime(Date.now() + 15_000)
     deadline.abort()
     pending.resolve(phase === 'login' ? login : ok)
     assert.equal((await first).result, false)
-    assert.equal(client.getLastSeqNo(), null)
+    if (phase === 'command') {
+      assert.equal((await client.controlDoors('CLOSE')).result, false)
+      assert.equal(client.getLastSeqNo(), JSON.parse(requests[1].data).seqNo)
+      vi.setSystemTime(Date.now() + 59_999)
+      assert.equal((await client.controlTrunk('CLOSE')).result, false)
+      assert.equal(requests.length, 2)
+      vi.setSystemTime(Date.now() + 1)
+    } else {
+      assert.equal(client.getLastSeqNo(), null)
+    }
     assert.equal((await client.controlTrunk('CLOSE')).result, true)
+    assert.equal(requests.length, 3)
   })
 }
 

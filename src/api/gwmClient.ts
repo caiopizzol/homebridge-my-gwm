@@ -424,6 +424,7 @@ export class GWMClient {
     }
 
     this.commandPending = true
+    let attempt: { seqNo: string; signal: AbortSignal } | undefined
     try {
       if (!(await this.authenticate())) {
         return { result: false, message: 'Authentication failed' }
@@ -444,8 +445,9 @@ export class GWMClient {
 
       this.usage.commandRequests += 1
       const client = this.createApiClient()
+      attempt = { seqNo, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) }
       const response = await client.post<unknown>('/vehicle/T5/sendCmd', payload, {
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        signal: attempt.signal,
       })
 
       this.lastCommand = { seqNo, timestamp: Date.now() }
@@ -464,6 +466,9 @@ export class GWMClient {
       return { result: false, message, code }
     } catch (err: unknown) {
       this.usage.commandFailures += 1
+      if (attempt?.signal.aborted) {
+        this.lastCommand = { seqNo: attempt.seqNo, timestamp: Date.now() }
+      }
       this.logRequestError('Command failed', err)
       return { result: false, message: 'Command failed' }
     } finally {
