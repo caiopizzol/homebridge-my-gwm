@@ -26,32 +26,27 @@ export class AirConditionerAccessory {
 
     this.service.setCharacteristic(this.platform.Characteristic.Name, 'A/C')
 
-    // Active (on/off)
     this.service
       .getCharacteristic(this.platform.Characteristic.Active)
       .onGet(this.getActive.bind(this))
       .onSet(this.setActive.bind(this))
 
-    // Current state (read-only)
     this.service
       .getCharacteristic(this.platform.Characteristic.CurrentHeaterCoolerState)
       .onGet(this.getCurrentState.bind(this))
 
-    // Target state - lock to COOL only for car A/C
     this.service
       .getCharacteristic(this.platform.Characteristic.TargetHeaterCoolerState)
       .setProps({
         validValues: [this.platform.Characteristic.TargetHeaterCoolerState.COOL],
       })
       .onGet(() => this.platform.Characteristic.TargetHeaterCoolerState.COOL)
-      .onSet(() => {}) // Ignore attempts to change
+      .onSet(() => {})
 
-    // Current temperature (we don't have a sensor, use target as placeholder)
     this.service
       .getCharacteristic(this.platform.Characteristic.CurrentTemperature)
       .onGet(() => this.targetTemperature)
 
-    // Cooling threshold temperature (the temp we send to the car)
     this.service
       .getCharacteristic(this.platform.Characteristic.CoolingThresholdTemperature)
       .setProps({
@@ -117,7 +112,6 @@ export class AirConditionerAccessory {
     this.targetTemperature = value as number
     this.platform.log.info(`A/C target temperature set to: ${this.targetTemperature}°C`)
 
-    // Update CurrentTemperature to match (since we use target as placeholder)
     this.service.updateCharacteristic(
       this.platform.Characteristic.CurrentTemperature,
       this.targetTemperature,

@@ -47,22 +47,16 @@ export const SENSOR_CODES = {
   windowRearLeft: 2210003,
   windowRearRight: 2210004,
   sunroof: 2210005,
-  // Range & fuel
   evRange: 2011501,
   gasRange: 2011007,
   fuelLevel: 2017002,
-  // Battery
   auxiliaryBattery: 2013005,
-  // Odometer
   odometer: 2103010,
-  // Charging
   chargerConnected: 2042082,
-  // Tire pressures (kPa)
   tirePressureFrontLeft: 2101001,
   tirePressureFrontRight: 2101002,
   tirePressureRearLeft: 2101003,
   tirePressureRearRight: 2101004,
-  // Tire temperatures (°C)
   tireTempFrontLeft: 2101005,
   tireTempFrontRight: 2101006,
   tireTempRearLeft: 2101007,

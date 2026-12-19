@@ -31,7 +31,6 @@ export class EVRangeAccessory {
   private getEVRange(): CharacteristicValue {
     const status = this.platform.getVehicleStatus()
     const range = status?.evRange ?? 0
-    // LightSensor min is 0.0001, max is 100000
     return Math.max(0.0001, Math.min(100000, range))
   }
 }

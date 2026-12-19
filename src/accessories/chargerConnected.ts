@@ -31,7 +31,6 @@ export class ChargerConnectedAccessory {
   private getChargerConnected(): CharacteristicValue {
     const status = this.platform.getVehicleStatus()
     const isConnected = status?.chargerConnected ?? false
-    // CONTACT_DETECTED (0) = connected, CONTACT_NOT_DETECTED (1) = disconnected
     return isConnected
       ? this.platform.Characteristic.ContactSensorState.CONTACT_DETECTED
       : this.platform.Characteristic.ContactSensorState.CONTACT_NOT_DETECTED

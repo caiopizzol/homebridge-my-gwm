@@ -11,7 +11,6 @@ const TIRE_NAMES: Record<TirePosition, string> = {
   rearRight: 'Rear Right',
 }
 
-// Conversion factors from kPa
 const KPA_TO_PSI = 0.145038
 const KPA_TO_BAR = 0.01
 
@@ -61,7 +60,6 @@ export class TirePressureAccessory {
     const status = this.platform.getVehicleStatus()
     const pressureKpa = status?.tirePressures?.[this.position] ?? 0
     const pressure = this.convertPressure(pressureKpa)
-    // LightSensor min is 0.0001, max is 100000
     return Math.max(0.0001, Math.min(100000, pressure))
   }
 }

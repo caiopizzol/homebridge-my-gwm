@@ -31,7 +31,6 @@ export class ChargingStatusAccessory {
   private getChargingStatus(): CharacteristicValue {
     const status = this.platform.getVehicleStatus()
     const isCharging = status?.isCharging ?? false
-    // CONTACT_DETECTED (0) = charging, CONTACT_NOT_DETECTED (1) = not charging
     return isCharging
       ? this.platform.Characteristic.ContactSensorState.CONTACT_DETECTED
       : this.platform.Characteristic.ContactSensorState.CONTACT_NOT_DETECTED

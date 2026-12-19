@@ -43,7 +43,6 @@ export class TireTemperatureAccessory {
   private getTireTemperature(): CharacteristicValue {
     const status = this.platform.getVehicleStatus()
     const temp = status?.tireTemperatures?.[this.position] ?? 0
-    // TemperatureSensor range is -270 to 100 by default
     return Math.max(-270, Math.min(100, temp))
   }
 }
