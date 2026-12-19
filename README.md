@@ -9,11 +9,11 @@
 
 ## Set up Homebridge
 
-1. In **Plugins**, search for `homebridge-my-gwm` and install it.
+1. Install `homebridge-my-gwm` under **Plugins**. For global Homebridge installs, you can also run `npm install -g homebridge-my-gwm`.
 2. Enter your My GWM email, password, VIN and remote command PIN.
 3. Save and restart Homebridge. Look for `Status polling started` in the log to confirm sign-in.
 
-For manual setup, add an entry with `"platform": "GWMVehicle"` to `platforms` in `config.json`. Use the [configuration schema](https://github.com/caiopizzol/homebridge-my-gwm/blob/main/config.schema.json) and quote the PIN.
+For manual setup, add a [platform entry](https://github.com/caiopizzol/homebridge-my-gwm/blob/main/config.schema.json) with `"platform": "GWMVehicle"` to `platforms` in `config.json`. Quote the PIN. Set `tirePressureUnit` to `kPa` or `bar` to change units.
 
 ## Read vehicle data in Apple Home
 
@@ -24,7 +24,7 @@ For manual setup, add an entry with `"platform": "GWMVehicle"` to `platforms` in
 | Tire pressure          | Light level (lux)   | psi (default), kPa or bar |
 | A/C temperature        | Current temperature | Cooling target            |
 
-Homebridge checks vehicle status every 15 minutes by default (5 minutes minimum). If a check fails, Home keeps the last reading.
+Homebridge checks vehicle status every 15 minutes by default (5 minutes minimum). Home keeps the last reading if a check fails. For **HTTP 418**, pause retries and verify access in My GWM before restarting Homebridge.
 
 **Wait 60 seconds between commands.** Homebridge checks again a minute after My GWM accepts a command. For safety, verify the result at the car.
 
