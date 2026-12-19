@@ -31,6 +31,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+function gatewayErrorCode(body: unknown): string | undefined {
+  if (!isRecord(body) || body.code === undefined || body.code === '000000') return undefined
+  return typeof body.code === 'string' && /^\d{6}$/.test(body.code) ? body.code : 'unknown'
+}
+
 function readTokenPair(value: unknown): Pick<AuthTokens, 'accessToken' | 'refreshToken'> | null {
   if (!isRecord(value)) return null
   const { accessToken, refreshToken } = value
@@ -202,9 +207,8 @@ export class GWMClient {
       )
 
       const body = response.data
-      if (isRecord(body) && body.code !== undefined && body.code !== '000000') {
-        const code =
-          typeof body.code === 'string' && /^\d{6}$/.test(body.code) ? body.code : 'unknown'
+      const code = gatewayErrorCode(body)
+      if (code) {
         this.log.error('Authentication failed: GWM code ' + code)
         return false
       }
@@ -225,7 +229,16 @@ export class GWMClient {
   }
 
   private logRequestError(message: string, error: unknown): void {
-    if (isRecord(error) && isRecord(error.response) && typeof error.response.status === 'number') {
+    if (isRecord(error) && error.code === 'ERR_SSL_CA_MD_TOO_WEAK') {
+      this.log.error(
+        message +
+          ': Node.js rejected the certificate chain. Update Homebridge to Node.js 22.24.0 or 24.24.0 and restart.',
+      )
+    } else if (
+      isRecord(error) &&
+      isRecord(error.response) &&
+      typeof error.response.status === 'number'
+    ) {
       this.log.error(message + ': ' + error.response.status)
     } else {
       this.log.error(message + ':', error instanceof Error ? error.message : 'Unknown error')
@@ -265,6 +278,12 @@ export class GWMClient {
       if (body != null) {
         const serialized = typeof body === 'string' ? body : JSON.stringify(body)
         if (serialized) this.usage.statusResponseBytes += Buffer.byteLength(serialized, 'utf8')
+      }
+      const code = gatewayErrorCode(body)
+      if (code) {
+        this.usage.statusFailures += 1
+        this.log.warn('Vehicle status rejected: GWM code ' + code)
+        return null
       }
       const data = readStatus(body)
       if (!data) {

@@ -6,6 +6,7 @@ afterEach(() => {
   vi.useRealTimers()
 })
 const assert = require('node:assert/strict')
+const { X509Certificate } = require('node:crypto')
 const { mkdtempSync, readFileSync, rmSync, writeFileSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { join } = require('node:path')
@@ -86,14 +87,52 @@ test('web login uses the saved device ID and isolates the vehicle certificate an
   assert.equal(web.httpsAgent.options.cert, undefined)
   assert.equal(web.httpsAgent.options.key, undefined)
   assert.ok(web.timeout > 0)
-  assert.ok(vehicle.httpsAgent.options.cert)
-  assert.ok(vehicle.httpsAgent.options.key)
+  const options = vehicle.httpsAgent.options
+  const chain = options.cert
+    .toString()
+    .match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g)
+  assert.equal(chain.length, 2)
+  const [leaf, issuer] = chain.map((pem) => new X509Certificate(pem))
+  assert.ok(leaf.checkIssued(issuer))
+  assert.ok(leaf.verify(issuer.publicKey))
+  assert.ok(issuer.ca)
+  assert.notEqual(issuer.subject, issuer.issuer)
+  assert.ok(options.key)
+  assert.equal(options.ca, undefined)
+  assert.equal(options.ciphers, undefined)
+  assert.equal(options.secureOptions, undefined)
   assert.equal(vehicle.headers.get('accessToken'), login.data.accessToken)
   assert.equal(vehicle.headers.get('refreshToken'), login.data.refreshToken)
   for (const request of requests) {
     assert.equal(request.httpsAgent.options.rejectUnauthorized, true)
     assert.equal(request.maxRedirects, 0)
   }
+})
+
+test('status distinguishes TLS setup errors from rejected reports and keeps the cache', async (t) => {
+  const tlsError = Object.assign(new Error('private TLS detail'), {
+    code: 'ERR_SSL_CA_MD_TOO_WEAK',
+  })
+  const { dir, log, config, lines, calls } = setup(t, [
+    login,
+    { ...good, code: '000000' },
+    tlsError,
+    { ...good, code: '607012', description: 'private gateway detail' },
+    { code: '607012\nprivate detail' },
+  ])
+  const client = new GWMClient(config, log, dir)
+  const cached = await client.getStatus()
+  assert.equal(cached.batteryLevel, 62)
+  assert.equal(await client.getStatus(), cached)
+  assert.match(lines.at(-1), /certificate chain.*Node\.js 22\.24/)
+  assert.equal(await client.getStatus(), cached)
+  assert.match(lines.at(-1), /Vehicle status rejected.*607012/)
+  assert.equal(await client.getRawStatus(), null)
+  assert.match(lines.at(-1), /GWM code unknown/)
+  assert.doesNotMatch(lines.join(' '), /private|test-/)
+  assert.equal(client.getApiUsageStats().statusFailures, 3)
+  assert.equal(client.getApiUsageStats().statusSuccesses, 1)
+  assert.equal(calls.length, 5)
 })
 
 test('a rejected login preserves the expired session and stops before a vehicle read', async (t) => {

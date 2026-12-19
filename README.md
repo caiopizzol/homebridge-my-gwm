@@ -11,7 +11,7 @@
 
 1. Install `homebridge-my-gwm` under **Plugins**. For global Homebridge installs, you can also run `npm install -g homebridge-my-gwm`.
 2. Enter your My GWM email, password, VIN and remote command PIN.
-3. Save and restart Homebridge. Look for `Status polling started` in the log to confirm sign-in.
+3. Save and restart Homebridge. Look for `status_successes=1` in the first usage report to confirm a vehicle reading. If Node.js rejects the client certificate chain, update Homebridge’s Node.js runtime to 22.24.0 or 24.24.0.
 
 For manual setup, add a [platform entry](https://github.com/caiopizzol/homebridge-my-gwm/blob/main/config.schema.json) with `"platform": "GWMVehicle"` to `platforms` in `config.json`. Quote the PIN. Set `tirePressureUnit` to `kPa` or `bar` to change units.
 
