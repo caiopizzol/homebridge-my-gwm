@@ -1,6 +1,15 @@
 const EXACT_MATCHERS = new Set(['toBe', 'toEqual', 'toStrictEqual', 'toContain'])
 const EXPECT_MODIFIERS = new Set(['not', 'resolves', 'rejects'])
-const ASSERT_METHODS = new Set(['equal', 'strictEqual', 'deepEqual', 'deepStrictEqual'])
+const ASSERT_METHODS = new Set([
+  'equal',
+  'notEqual',
+  'strictEqual',
+  'notStrictEqual',
+  'deepEqual',
+  'notDeepEqual',
+  'deepStrictEqual',
+  'notDeepStrictEqual',
+])
 const COPIED_LINES = 4
 
 function propertyName(node) {
@@ -12,9 +21,16 @@ function propertyName(node) {
 
 const isNullLiteral = (node) => node.type === 'Literal' && node.raw === 'null'
 
-const isStaticString = (node) =>
-  (node?.type === 'Literal' && typeof node.value === 'string') ||
-  (node?.type === 'TemplateLiteral' && node.expressions.length === 0)
+function staticKind(node) {
+  if (node?.type === 'Literal' && !node.regex)
+    return typeof node.value === 'string' ? 'string' : 'primitive'
+  if (node?.type === 'TemplateLiteral' && node.expressions.every(staticKind)) return 'string'
+  if (node?.type === 'BinaryExpression' && node.operator === '+') {
+    const left = staticKind(node.left)
+    const right = staticKind(node.right)
+    if (left && right) return left === 'string' || right === 'string' ? 'string' : 'primitive'
+  }
+}
 
 function writtenText(node) {
   if (node.type === 'Literal') {
@@ -49,9 +65,13 @@ function writtenText(node) {
 }
 
 function outputLines(node) {
-  if (node.type === 'ArrayExpression' && !node.elements.every(isStaticString)) return 0
-  const text =
-    node.type === 'ArrayExpression' ? node.elements.map(writtenText).join('\n') : writtenText(node)
+  let text
+  if (node.type === 'ArrayExpression') {
+    if (!node.elements.every((item) => staticKind(item) === 'string')) return 0
+    text = node.elements.map(writtenText).join('\n')
+  } else {
+    text = writtenText(node)
+  }
   return text.trim().split(/\r\n?|\n/).length
 }
 
