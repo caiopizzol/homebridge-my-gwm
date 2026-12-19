@@ -13,29 +13,52 @@ if [ -f release-please-config.json ]; then
   ') || exit 1
 fi
 
+files=$(node <<'NODE'
+const { spawnSync } = require('node:child_process')
+const git = spawnSync('git', [
+  'ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', '*.md', '*.mdx'
+], { stdio: ['ignore', 'pipe', 'inherit'] })
+if (git.error) throw git.error
+if (git.status !== 0) process.exit(git.status ?? 1)
+const paths = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(git.stdout)
+if (paths.includes('\n')) {
+  process.stderr.write('Markdown paths containing newlines cannot be listed in markdown-limits.txt.\n')
+  process.exit(1)
+}
+process.stdout.write(paths.replaceAll('\0', '\n'))
+NODE
+) || exit $?
+
 problems() {
-  git -c core.quotePath=false ls-files --cached --others --exclude-standard -- '*.md' '*.mdx' | while IFS= read -r file; do
+  while IFS= read -r file; do
     [ -f "$file" ] || continue
     printf '%s\n' "$generated" | grep -Fxq -- "$file" && continue
-    limit=$(awk -v f="$file" 'substr($0, index($0, " ") + 1) == f { print $1 }' "$list")
-    lines=$(awk 'END { print NR }' < "$file")
+    limit=$(path="$file" awk 'substr($0, index($0, " ") + 1) == ENVIRON["path"] { print $1 }' "$list") || return 1
+    lines=$(awk 'END { print NR }' < "$file") || return 1
     if [ -z "$limit" ]; then
-      echo "$file is not in $list."
+      printf '%s is not in %s.\n' "$file" "$list"
     elif [ "$(printf '%s\n' "$limit" | wc -l)" -gt 1 ]; then
-      echo "$file is in $list more than once."
-    elif [ "$lines" -gt "$limit" ]; then
-      echo "$file has $lines lines; the limit is $limit."
+      printf '%s is in %s more than once.\n' "$file" "$list"
+    else
+      case $limit in *[!0-9]*) continue ;; esac
+      if [ "$lines" -gt "$limit" ]; then
+        printf '%s has %s lines; the limit is %s.\n' "$file" "$lines" "$limit"
+      fi
     fi
-  done
-  while read -r limit file; do
+  done <<EOF
+$files
+EOF
+  while IFS= read -r entry || [ -n "$entry" ]; do
+    limit=${entry%% *}
+    file=${entry#* }
     case $limit in
-      '' | *[!0-9]*) echo "$list: '$limit $file' must start with a line count." ;;
-      *) [ -f "$file" ] || echo "$file is in $list but doesn't exist. Remove it from the list." ;;
+      '' | *[!0-9]*) printf "%s: '%s' must start with a line count.\n" "$list" "$entry" ;;
+      *) [ -f "$file" ] || printf "%s is in %s but doesn't exist. Remove it from the list.\n" "$file" "$list" ;;
     esac
   done < "$list"
 }
 
-found=$(problems)
+found=$(problems) || exit 1
 [ -z "$found" ] && exit 0
 printf '%s\n' "$found" >&2
 echo "Markdown is guarded. Put rules in types, lint rules or tests, and keep docs to what a reader needs. Add a file or raise a limit in $list only when a person asked for that text. Changelogs that release-please writes are exempt." >&2
