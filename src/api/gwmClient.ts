@@ -83,6 +83,7 @@ export class GWMClient {
   private lastCommand: LastCommand | null = null
   private cachedStatus: VehicleStatus | null = null
   private statusCooldownUntil = 0
+  private loginPending?: Promise<boolean>
   private readonly usage: ApiUsageStats = {
     loginRequests: 0,
     statusRequests: 0,
@@ -187,6 +188,13 @@ export class GWMClient {
       return true
     }
 
+    this.loginPending ??= this.performAuthentication().finally(() => {
+      this.loginPending = undefined
+    })
+    return this.loginPending
+  }
+
+  private async performAuthentication(): Promise<boolean> {
     this.log.info('Authenticating with GWM...')
     this.usage.loginRequests += 1
 
