@@ -17,12 +17,12 @@ For manual setup, add an entry with `"platform": "GWMVehicle"` to `platforms` in
 
 ## Read vehicle data in Apple Home
 
-| Vehicle data           | How it appears in Home                                    |
-| ---------------------- | --------------------------------------------------------- |
-| Main and 12V batteries | Humidity sensors showing charge (%)                       |
-| Range and odometer     | Light sensors showing distance (km)                       |
-| Tire pressure          | Light sensors in psi (default), kPa or bar                |
-| A/C temperature        | The cooling target, even in the current temperature field |
+| Vehicle data           | What Home shows     | How to read the value     |
+| ---------------------- | ------------------- | ------------------------- |
+| Main and 12V batteries | Humidity (%)        | Battery charge (%)        |
+| Range and odometer     | Light level (lux)   | Distance in km            |
+| Tire pressure          | Light level (lux)   | psi (default), kPa or bar |
+| A/C temperature        | Current temperature | Cooling target            |
 
 Homebridge checks vehicle status every 15 minutes by default (5 minutes minimum). If a check fails, Home keeps the last reading.
 
