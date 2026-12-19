@@ -294,12 +294,13 @@ for (const [outcome, response] of Object.entries({ failed: new Error('offline'),
   })
 }
 
-test('non-string credentials stop discovery before login', async (t) => {
+test('a numeric PIN stops discovery and prompts for a quoted string before login', async (t) => {
   const { log, config, api, calls, lines } = setup(t, [])
   const platform = new GWMPlatform(log, { ...config, pin: 1234 }, api)
   await platform.discoverDevices()
   assert.equal(calls.length, 0)
-  assert.match(lines.at(-1), /Missing required configuration/)
+  assert.match(lines.at(-1), /PIN.*quoted string/)
+  assert.doesNotMatch(lines.join(' '), /1234/)
 })
 
 test('login accepts a null refresh token and caches it as an empty string', async (t) => {

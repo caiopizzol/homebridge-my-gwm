@@ -116,10 +116,13 @@ export class GWMPlatform implements DynamicPlatformPlugin {
   async discoverDevices(): Promise<void> {
     const gwmConfig = this.config
 
-    if (!gwmConfig.username || !gwmConfig.password || !gwmConfig.vin || !gwmConfig.pin) {
-      this.log.error(
-        'Missing required configuration. Please configure username, password, VIN, and PIN.',
-      )
+    if (!gwmConfig.username || !gwmConfig.password || !gwmConfig.vin) {
+      this.log.error('Set username, password, and VIN to non-empty strings in config.json.')
+      return
+    }
+
+    if (!gwmConfig.pin) {
+      this.log.error('Set the PIN to a non-empty quoted string in config.json.')
       return
     }
 
