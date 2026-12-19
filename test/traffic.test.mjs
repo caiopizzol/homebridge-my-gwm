@@ -2,8 +2,8 @@ import { test, vi, afterEach } from 'vite-plus/test'
 import { createRequire } from 'node:module'
 const require = createRequire(import.meta.url)
 afterEach(() => {
-  vi.useRealTimers()
   vi.restoreAllMocks()
+  vi.useRealTimers()
 })
 const assert = require('node:assert/strict')
 const { mkdtempSync, rmSync } = require('node:fs')
