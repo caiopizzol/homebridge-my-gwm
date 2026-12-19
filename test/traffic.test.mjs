@@ -77,6 +77,8 @@ test('web login uses the saved device ID and isolates the vehicle certificate an
   })
   assert.equal(web.headers.has('accessToken'), false)
   assert.equal(web.headers.has('refreshToken'), false)
+  assert.match(web.headers.get('request_no'), /^N\d+$/)
+  assert.equal(web.headers.get('If-Modified-Since'), '0')
   assert.equal(web.httpsAgent.options.cert, undefined)
   assert.equal(web.httpsAgent.options.key, undefined)
   assert.ok(web.timeout > 0)

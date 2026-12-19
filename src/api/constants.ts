@@ -5,13 +5,14 @@ export const API_ENDPOINTS = {
 } as const
 
 export const LOGIN_HEADERS = {
-  appid: '6',
+  appId: '6',
   brand: '6',
-  brandid: 'CCZ001',
+  brandId: 'CCZ001',
   country: 'BR',
-  devicetype: '0',
-  enterpriseid: 'CC01',
-  gwid: '',
+  deviceType: '0',
+  enterpriseId: 'CC01',
+  gwId: '',
+  'If-Modified-Since': '0',
   language: 'pt_BR',
   rs: '5',
   terminal: 'GW_PC_GWM',
