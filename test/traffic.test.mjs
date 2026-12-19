@@ -15,6 +15,23 @@ const { GWMPlatform } = require('../dist/platform.js')
 const { SENSOR_CODES } = require('../dist/api/constants.js')
 const { GWMClient } = require('../dist/api/gwmClient.js')
 
+test('Homebridge loads the package and registers the platform named in the schema', async () => {
+  const { Plugin } = require('homebridge/lib/plugin')
+  const pkg = require('../package.json')
+  const schema = require('../config.schema.json')
+  const plugin = new Plugin(pkg.name, join(import.meta.dirname, '..'), pkg)
+  const registerPlatform = vi.fn()
+  await plugin.load()
+  await plugin.initialize({ registerPlatform })
+  expect(registerPlatform).toHaveBeenCalledExactlyOnceWith(
+    pkg.name,
+    schema.pluginAlias,
+    GWMPlatform,
+  )
+  assert.equal(schema.pluginType, 'platform')
+  assert.ok(pkg.keywords.includes('homebridge-plugin'))
+})
+
 function setup(t, responses) {
   const dir = mkdtempSync(join(tmpdir(), 'gwm-test-'))
   const original = axios.defaults.adapter
@@ -24,6 +41,8 @@ function setup(t, responses) {
   })
   const calls = []
   const requests = []
+  const expectedRequests = responses.length
+  t.onTestFinished(() => assert.ok(calls.length <= expectedRequests, 'Unexpected HTTP request'))
   const lines = []
   const record = (...args) => lines.push(args.join(' '))
   const log = { debug: record, info: record, warn: record, error: record }
@@ -489,14 +508,16 @@ test('command responses expose only usable codes and messages', async (t) => {
   assert.deepEqual(await client.getCommandResult(sequence), result)
 })
 
-async function discoverServices(t, settings = {}) {
+async function discoverServices(t, settings = {}, initialError) {
   const items = [
     { code: 2013021, value: '62' },
     { code: 2013005, value: '83' },
     { code: 2101001, value: '240' },
     { code: 2202001, value: '0' },
+    { code: 2208001, value: '0' },
+    { code: 2206001, value: '0' },
   ]
-  const { api, log, config } = setup(t, [login, { data: { items } }])
+  const { api, log, config, calls } = setup(t, [login, initialError ?? { data: { items } }])
   const platform = new GWMPlatform(log, { ...config, ...settings }, api)
   vi.spyOn(global, 'setInterval').mockImplementation(() => {})
   await platform.discoverDevices()
@@ -508,7 +529,26 @@ async function discoverServices(t, settings = {}) {
       .getService(api.hap.Service[service])
       .getCharacteristic(api.hap.Characteristic[characteristic])
   }
-  return { sensor, Characteristic: api.hap.Characteristic }
+  return { sensor, Characteristic: api.hap.Characteristic, accessories, calls, hap: api.hap }
+}
+
+for (const initialError of [undefined, new Error('offline')]) {
+  const state = initialError ? 'a failed initial refresh' : 'cached status'
+  test(`HomeKit reads with ${state} make no extra cloud requests`, async (t) => {
+    const { accessories, calls, hap } = await discoverServices(t, {}, initialError)
+    assert.equal(calls.length, 2)
+    for (const accessory of accessories) {
+      const characteristics = accessory.services.flatMap((service) => service.characteristics)
+      for (const characteristic of characteristics) {
+        if (!characteristic.props.perms.includes(hap.Perms.PAIRED_READ)) continue
+        await characteristic.handleGetRequest().catch((error) => {
+          if (!initialError) throw error
+          assert.equal(error, hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE)
+        })
+      }
+    }
+    assert.equal(calls.length, 2)
+  })
 }
 
 test('HomeKit reports each battery percentage through its humidity sensor', async (t) => {
