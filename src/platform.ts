@@ -153,7 +153,6 @@ export class GWMPlatform implements DynamicPlatformPlugin {
       new info.AccessoryClass(this, accessory)
     }
 
-    // Window and sunroof sensors
     const windowSensors = [
       { id: 'window-fl', name: 'Front Left Window', key: 'windowFrontLeftClosed' as const },
       { id: 'window-fr', name: 'Front Right Window', key: 'windowFrontRightClosed' as const },
@@ -178,7 +177,6 @@ export class GWMPlatform implements DynamicPlatformPlugin {
       new WindowSensorAccessory(this, accessory, sensor.key, sensor.name)
     }
 
-    // Tire pressure sensors
     const tirePositions: TirePosition[] = ['frontLeft', 'frontRight', 'rearLeft', 'rearRight']
     const tireNames: Record<TirePosition, string> = {
       frontLeft: 'Front Left',
@@ -188,7 +186,6 @@ export class GWMPlatform implements DynamicPlatformPlugin {
     }
 
     for (const position of tirePositions) {
-      // Tire pressure
       const pressureUuid = this.api.hap.uuid.generate(`${vin}-tire-pressure-${position}`)
       const pressureName = `GWM ${tireNames[position]} Tire Pressure`
 
@@ -201,7 +198,6 @@ export class GWMPlatform implements DynamicPlatformPlugin {
       }
       new TirePressureAccessory(this, pressureAccessory, position)
 
-      // Tire temperature
       const tempUuid = this.api.hap.uuid.generate(`${vin}-tire-temp-${position}`)
       const tempName = `GWM ${tireNames[position]} Tire Temp`
 
@@ -236,7 +232,6 @@ export class GWMPlatform implements DynamicPlatformPlugin {
   private async refreshStatus(): Promise<void> {
     try {
       const status = await this.client.getStatus()
-      // Failed requests return the previous sample by reference.
       if (!status || status === this.vehicleStatus) return
       this.vehicleStatus = status
       for (const [key, notify] of this.controlListeners) {

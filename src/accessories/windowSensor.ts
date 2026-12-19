@@ -41,7 +41,6 @@ export class WindowSensorAccessory {
     const status = this.platform.getVehicleStatus()
     const isClosed = status?.[this.statusKey] ?? true
 
-    // CONTACT_DETECTED = closed, CONTACT_NOT_DETECTED = open
     return isClosed
       ? this.platform.Characteristic.ContactSensorState.CONTACT_DETECTED
       : this.platform.Characteristic.ContactSensorState.CONTACT_NOT_DETECTED

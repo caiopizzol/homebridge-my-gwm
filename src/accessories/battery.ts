@@ -17,8 +17,6 @@ export class BatteryAccessory {
         this.platform.config.vin as string,
       )
 
-    // Use HumiditySensor to display battery SoC as percentage
-    // (Battery service alone is incompatible as standalone in HomeKit)
     this.service =
       this.accessory.getService(this.platform.Service.HumiditySensor) ??
       this.accessory.addService(this.platform.Service.HumiditySensor)

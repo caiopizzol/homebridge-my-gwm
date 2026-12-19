@@ -11,9 +11,11 @@ export default defineConfig({
     jsPlugins: [
       { name: 'vite-plus', specifier: 'vite-plus/oxlint-plugin' },
       './lint/no-hand-copied-output.js',
+      './lint/no-comments.js',
     ],
     rules: {
       'test-output/no-hand-copied-output': 'error',
+      'comments/no-comments': 'error',
       'vite-plus/prefer-vite-plus-imports': 'error',
     },
     options: { typeAware: true, typeCheck: true },

@@ -65,9 +65,7 @@ export class GWMClient {
       if (fs.existsSync(deviceIdPath)) {
         return fs.readFileSync(deviceIdPath, 'utf8').trim()
       }
-    } catch {
-      // File doesn't exist or can't be read
-    }
+    } catch {}
     const newId = md5(crypto.randomUUID())
     try {
       fs.writeFileSync(deviceIdPath, newId)
@@ -134,7 +132,7 @@ export class GWMClient {
       const decoded = JSON.parse(Buffer.from(payload, 'base64').toString())
       return decoded.exp * 1000
     } catch {
-      return Date.now() + 3600000 // Default 1 hour
+      return Date.now() + 3600000
     }
   }
 

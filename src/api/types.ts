@@ -51,17 +51,12 @@ export interface VehicleStatus {
   latitude?: number
   longitude?: number
   lastUpdated: Date
-  // Range & fuel
   evRange: number
   gasRange: number
   fuelLevel: number
-  // Battery
   auxiliaryBattery: number
-  // Odometer
   odometer: number
-  // Charging
   chargerConnected: boolean
-  // Tire monitoring
   tirePressures: TireData
   tireTemperatures: TireData
 }
