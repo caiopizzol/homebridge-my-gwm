@@ -1015,6 +1015,34 @@ test('an accepted command starts polling after GWM refused the startup sign-in',
   assert.equal(current.value, 1)
 })
 
+for (const [reason, refusal] of Object.entries({
+  'a GWM code': { code: '607099' },
+  'HTTP 401': unreachable(401),
+})) {
+  test(`${reason} on a retry after a startup outage stops polling until a command`, async (t) => {
+    const { platform, calls, lines, target, current, poll } = restart(t, [
+      unreachable(),
+      refusal,
+      login,
+      { code: '000000' },
+      report({ doorLock: '0' }),
+    ])
+    await platform.discoverDevices()
+    await poll()
+    assert.equal(calls.length, 2)
+    assert.match(lines.at(-1), /polling has stopped/)
+    await poll()
+    await poll()
+    assert.equal(calls.length, 2)
+
+    await target.handleSetRequest(1)
+    assert.equal(calls.length, 4)
+    await poll()
+    assert.equal(calls.length, 5)
+    assert.equal(current.value, 1)
+  })
+}
+
 test('controls are attached while the startup sign-in is pending', async (t) => {
   const pending = Promise.withResolvers()
   const { platform, calls, refusal, target } = restart(t, [pending.promise])

@@ -306,7 +306,13 @@ export class GWMPlatform implements DynamicPlatformPlugin {
     const effectiveIntervalSeconds = this.getRefreshInterval()
     const interval = effectiveIntervalSeconds * 1000
 
-    setInterval(() => this.refreshStatus(), interval)
+    const timer = setInterval(async () => {
+      await this.refreshStatus()
+      if (this.vehicleStatus || !this.client?.wasSignInRefused()) return
+      clearInterval(timer)
+      this.polling = false
+      this.log.error('GWM refused sign-in. Status polling has stopped.')
+    }, interval)
 
     this.log.info(`Status polling started (every ${effectiveIntervalSeconds}s)`)
   }
