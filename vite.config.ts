@@ -41,6 +41,18 @@ export default defineConfig({
     '*.{js,mjs,cjs,ts}': 'vp check --deny-warnings',
     '*.{json,yml,yaml}': 'vp fmt --check --no-error-on-unmatched-pattern',
   },
+  test: {
+    projects: [
+      { test: { name: 'tooling', include: ['test/output-guards.test.mjs'] } },
+      ...['homebridge', 'homebridge-2'].map((host) => ({
+        test: {
+          name: host,
+          include: ['test/traffic.test.mjs'],
+          env: { HOMEBRIDGE_PACKAGE: host },
+        },
+      })),
+    ],
+  },
   pack: {
     entry: ['src/**/*.ts'],
     format: 'cjs',

@@ -40,13 +40,14 @@
     "@types/md5": "^2.3.6",
     "@types/node": "^25.0.3",
     "homebridge": "^1.11.1",
+    "homebridge-2": "npm:homebridge@^2.6.0",
     "semantic-release": "^25.0.2",
     "semver": "7.7.3",
     "typescript": "^5.9.3",
     "vite-plus": "catalog:"
   },
   "peerDependencies": {
-    "homebridge": "^1.8.0"
+    "homebridge": "^1.8.0 || ^2.0.0"
   },
   "devEngines": {
     "runtime": {
@@ -56,7 +57,7 @@
     }
   },
   "engines": {
-    "homebridge": "^1.8.0",
+    "homebridge": "^1.8.0 || ^2.0.0",
     "node": ">=20.0.0"
   },
   "packageManager": "pnpm@10.34.10"

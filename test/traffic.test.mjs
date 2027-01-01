@@ -9,14 +9,17 @@ const assert = require('node:assert/strict')
 const { X509Certificate } = require('node:crypto')
 const { mkdtempSync, readFileSync, rmSync, writeFileSync } = require('node:fs')
 const { tmpdir } = require('node:os')
-const { join } = require('node:path')
+const { dirname, join } = require('node:path')
 const axios = require('axios')
+const { satisfies } = require('semver')
 const { GWMPlatform } = require('../dist/platform.js')
 const { SENSOR_CODES } = require('../dist/api/constants.js')
 const { GWMClient } = require('../dist/api/gwmClient.js')
+const homebridge = dirname(require.resolve(process.env.HOMEBRIDGE_PACKAGE))
+const { Plugin } = require(join(homebridge, 'plugin.js'))
+const { HomebridgeAPI } = require(join(homebridge, 'api.js'))
 
 test('Homebridge loads the package and registers the platform named in the schema', async () => {
-  const { Plugin } = require('homebridge/lib/plugin')
   const pkg = require('../package.json')
   const schema = require('../config.schema.json')
   const plugin = new Plugin(pkg.name, join(import.meta.dirname, '..'), pkg)
@@ -30,6 +33,8 @@ test('Homebridge loads the package and registers the platform named in the schem
   )
   assert.equal(schema.pluginType, 'platform')
   assert.ok(pkg.keywords.includes('homebridge-plugin'))
+  for (const range of [pkg.peerDependencies.homebridge, pkg.engines.homebridge])
+    assert.ok(satisfies(new HomebridgeAPI().serverVersion, range))
 })
 
 function setup(t, responses) {
@@ -52,7 +57,6 @@ function setup(t, responses) {
     vin: 'test-vin',
     pin: 'test-pin',
   }
-  const { HomebridgeAPI } = require('homebridge/lib/api')
   const api = new HomebridgeAPI()
   vi.spyOn(api.user, 'storagePath').mockReturnValue(dir)
   api.registerPlatformAccessories = () => {}

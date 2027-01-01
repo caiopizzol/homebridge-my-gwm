@@ -3,7 +3,7 @@
 <p align="center">Control the locks, trunk and A/C in Apple Home with My GWM Brazil.</p>
 <p align="center">
   <a href="https://www.npmjs.com/package/homebridge-my-gwm"><img src="https://img.shields.io/npm/v/homebridge-my-gwm" alt="Latest npm version"></a>
-  <a href="https://homebridge.io/"><img src="https://img.shields.io/npm/dependency-version/homebridge-my-gwm/peer/homebridge" alt="Homebridge 1.8 or later in the 1.x series"></a>
+  <a href="https://homebridge.io/"><img src="https://img.shields.io/npm/dependency-version/homebridge-my-gwm/peer/homebridge" alt="Homebridge 1.8 or later, or 2.x"></a>
   <a href="https://nodejs.org/"><img src="https://img.shields.io/node/v/homebridge-my-gwm" alt="Node.js 20 or later"></a>
 </p>
 
