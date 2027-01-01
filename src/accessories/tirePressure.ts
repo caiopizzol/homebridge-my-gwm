@@ -1,4 +1,4 @@
-import type { CharacteristicValue, PlatformAccessory, Service } from 'homebridge'
+import type { PlatformAccessory, Service } from 'homebridge'
 import type { GWMPlatform } from '../platform.js'
 
 export type TirePosition = 'frontLeft' | 'frontRight' | 'rearLeft' | 'rearRight'
@@ -19,7 +19,7 @@ export class TirePressureAccessory {
   constructor(
     private readonly platform: GWMPlatform,
     private readonly accessory: PlatformAccessory,
-    private readonly position: TirePosition,
+    position: TirePosition,
   ) {
     const tireName = TIRE_NAMES[position]
 
@@ -35,9 +35,11 @@ export class TirePressureAccessory {
 
     this.service.setCharacteristic(this.platform.Characteristic.Name, `${tireName} Tire Pressure`)
 
-    this.service
-      .getCharacteristic(this.platform.Characteristic.CurrentAmbientLightLevel)
-      .onGet(this.getTirePressure.bind(this))
+    this.platform.bindReading(
+      this.service.getCharacteristic(this.platform.Characteristic.CurrentAmbientLightLevel),
+      (status) => status.tirePressures[position],
+      (kPa) => Math.max(0.0001, Math.min(100000, this.convertPressure(kPa))),
+    )
   }
 
   private convertPressure(kPa: number): number {
@@ -49,12 +51,5 @@ export class TirePressureAccessory {
       case 'kPa':
         return kPa
     }
-  }
-
-  private getTirePressure(): CharacteristicValue {
-    const status = this.platform.getVehicleStatus()
-    const pressureKpa = status?.tirePressures?.[this.position] ?? 0
-    const pressure = this.convertPressure(pressureKpa)
-    return Math.max(0.0001, Math.min(100000, pressure))
   }
 }

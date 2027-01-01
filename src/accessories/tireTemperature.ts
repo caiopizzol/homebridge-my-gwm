@@ -1,4 +1,4 @@
-import type { CharacteristicValue, PlatformAccessory, Service } from 'homebridge'
+import type { PlatformAccessory, Service } from 'homebridge'
 import type { GWMPlatform } from '../platform.js'
 
 export type TirePosition = 'frontLeft' | 'frontRight' | 'rearLeft' | 'rearRight'
@@ -16,7 +16,7 @@ export class TireTemperatureAccessory {
   constructor(
     private readonly platform: GWMPlatform,
     private readonly accessory: PlatformAccessory,
-    private readonly position: TirePosition,
+    position: TirePosition,
   ) {
     const tireName = TIRE_NAMES[position]
 
@@ -32,14 +32,10 @@ export class TireTemperatureAccessory {
 
     this.service.setCharacteristic(this.platform.Characteristic.Name, `${tireName} Tire Temp`)
 
-    this.service
-      .getCharacteristic(this.platform.Characteristic.CurrentTemperature)
-      .onGet(this.getTireTemperature.bind(this))
-  }
-
-  private getTireTemperature(): CharacteristicValue {
-    const status = this.platform.getVehicleStatus()
-    const temp = status?.tireTemperatures?.[this.position] ?? 0
-    return Math.max(-270, Math.min(100, temp))
+    this.platform.bindReading(
+      this.service.getCharacteristic(this.platform.Characteristic.CurrentTemperature),
+      (status) => status.tireTemperatures[position],
+      (celsius) => Math.max(-270, Math.min(100, celsius)),
+    )
   }
 }

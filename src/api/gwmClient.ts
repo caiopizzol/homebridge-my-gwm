@@ -349,19 +349,26 @@ export class GWMClient {
       const value = findValue(code)
       return value === '0' || value === '1' ? value === active : undefined
     }
-    const batteryRaw = findValue(SENSOR_CODES.batterySOC)
-    const chargingRaw = findValue(SENSOR_CODES.chargingStatus)
+    const readFlag = (code: number, active: string): boolean | undefined => {
+      const value = findValue(code)
+      return value ? value === active : undefined
+    }
+    const readNumber = (code: number): number | undefined => {
+      const value = findValue(code)
+      const number = value?.trim() ? Number(value) : Number.NaN
+      return Number.isFinite(number) ? number : undefined
+    }
     this.cachedStatus = {
       doorLocked: readControl(SENSOR_CODES.doorLock, '0'),
       trunkClosed: readControl(SENSOR_CODES.trunkState, '0'),
-      batteryLevel: batteryRaw ? Number(batteryRaw) : 0,
-      isCharging: chargingRaw === '1',
+      batteryLevel: readNumber(SENSOR_CODES.batterySOC),
+      isCharging: readFlag(SENSOR_CODES.chargingStatus, '1'),
       acOn: readControl(SENSOR_CODES.acStatus, '1'),
-      windowFrontLeftClosed: findValue(SENSOR_CODES.windowFrontLeft) === '1',
-      windowFrontRightClosed: findValue(SENSOR_CODES.windowFrontRight) === '1',
-      windowRearLeftClosed: findValue(SENSOR_CODES.windowRearLeft) === '1',
-      windowRearRightClosed: findValue(SENSOR_CODES.windowRearRight) === '1',
-      sunroofClosed: findValue(SENSOR_CODES.sunroof) === '3',
+      windowFrontLeftClosed: readFlag(SENSOR_CODES.windowFrontLeft, '1'),
+      windowFrontRightClosed: readFlag(SENSOR_CODES.windowFrontRight, '1'),
+      windowRearLeftClosed: readFlag(SENSOR_CODES.windowRearLeft, '1'),
+      windowRearRightClosed: readFlag(SENSOR_CODES.windowRearRight, '1'),
+      sunroofClosed: readFlag(SENSOR_CODES.sunroof, '3'),
       latitude: responseData.data.latitude
         ? Number.parseFloat(responseData.data.latitude)
         : undefined,
@@ -369,23 +376,23 @@ export class GWMClient {
         ? Number.parseFloat(responseData.data.longitude)
         : undefined,
       lastUpdated: new Date(),
-      evRange: Number(findValue(SENSOR_CODES.evRange)) || 0,
-      gasRange: Number(findValue(SENSOR_CODES.gasRange)) || 0,
-      fuelLevel: Number(findValue(SENSOR_CODES.fuelLevel)) || 0,
-      auxiliaryBattery: Number(findValue(SENSOR_CODES.auxiliaryBattery)) || 0,
-      odometer: Number(findValue(SENSOR_CODES.odometer)) || 0,
-      chargerConnected: String(findValue(SENSOR_CODES.chargerConnected)) === '1',
+      evRange: readNumber(SENSOR_CODES.evRange),
+      gasRange: readNumber(SENSOR_CODES.gasRange),
+      fuelLevel: readNumber(SENSOR_CODES.fuelLevel),
+      auxiliaryBattery: readNumber(SENSOR_CODES.auxiliaryBattery),
+      odometer: readNumber(SENSOR_CODES.odometer),
+      chargerConnected: readFlag(SENSOR_CODES.chargerConnected, '1'),
       tirePressures: {
-        frontLeft: Number(findValue(SENSOR_CODES.tirePressureFrontLeft)) || 0,
-        frontRight: Number(findValue(SENSOR_CODES.tirePressureFrontRight)) || 0,
-        rearLeft: Number(findValue(SENSOR_CODES.tirePressureRearLeft)) || 0,
-        rearRight: Number(findValue(SENSOR_CODES.tirePressureRearRight)) || 0,
+        frontLeft: readNumber(SENSOR_CODES.tirePressureFrontLeft),
+        frontRight: readNumber(SENSOR_CODES.tirePressureFrontRight),
+        rearLeft: readNumber(SENSOR_CODES.tirePressureRearLeft),
+        rearRight: readNumber(SENSOR_CODES.tirePressureRearRight),
       },
       tireTemperatures: {
-        frontLeft: Number(findValue(SENSOR_CODES.tireTempFrontLeft)) || 0,
-        frontRight: Number(findValue(SENSOR_CODES.tireTempFrontRight)) || 0,
-        rearLeft: Number(findValue(SENSOR_CODES.tireTempRearLeft)) || 0,
-        rearRight: Number(findValue(SENSOR_CODES.tireTempRearRight)) || 0,
+        frontLeft: readNumber(SENSOR_CODES.tireTempFrontLeft),
+        frontRight: readNumber(SENSOR_CODES.tireTempFrontRight),
+        rearLeft: readNumber(SENSOR_CODES.tireTempRearLeft),
+        rearRight: readNumber(SENSOR_CODES.tireTempRearRight),
       },
     }
     return this.cachedStatus

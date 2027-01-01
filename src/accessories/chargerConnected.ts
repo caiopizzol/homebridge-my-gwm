@@ -1,4 +1,4 @@
-import type { CharacteristicValue, PlatformAccessory, Service } from 'homebridge'
+import type { PlatformAccessory, Service } from 'homebridge'
 import type { GWMPlatform } from '../platform.js'
 
 export class ChargerConnectedAccessory {
@@ -20,16 +20,13 @@ export class ChargerConnectedAccessory {
 
     this.service.setCharacteristic(this.platform.Characteristic.Name, 'Charger')
 
-    this.service
-      .getCharacteristic(this.platform.Characteristic.ContactSensorState)
-      .onGet(this.getChargerConnected.bind(this))
-  }
-
-  private getChargerConnected(): CharacteristicValue {
-    const status = this.platform.getVehicleStatus()
-    const isConnected = status?.chargerConnected ?? false
-    return isConnected
-      ? this.platform.Characteristic.ContactSensorState.CONTACT_DETECTED
-      : this.platform.Characteristic.ContactSensorState.CONTACT_NOT_DETECTED
+    this.platform.bindReading(
+      this.service.getCharacteristic(this.platform.Characteristic.ContactSensorState),
+      (status) => status.chargerConnected,
+      (detected) =>
+        detected
+          ? this.platform.Characteristic.ContactSensorState.CONTACT_DETECTED
+          : this.platform.Characteristic.ContactSensorState.CONTACT_NOT_DETECTED,
+    )
   }
 }

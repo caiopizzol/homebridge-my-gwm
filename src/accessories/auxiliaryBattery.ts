@@ -1,4 +1,4 @@
-import type { CharacteristicValue, PlatformAccessory, Service } from 'homebridge'
+import type { PlatformAccessory, Service } from 'homebridge'
 import type { GWMPlatform } from '../platform.js'
 
 export class AuxiliaryBatteryAccessory {
@@ -20,14 +20,10 @@ export class AuxiliaryBatteryAccessory {
 
     this.service.setCharacteristic(this.platform.Characteristic.Name, '12V Battery')
 
-    this.service
-      .getCharacteristic(this.platform.Characteristic.CurrentRelativeHumidity)
-      .onGet(this.getAuxiliaryBattery.bind(this))
-  }
-
-  private getAuxiliaryBattery(): CharacteristicValue {
-    const status = this.platform.getVehicleStatus()
-    const level = status?.auxiliaryBattery ?? 0
-    return Math.min(100, Math.max(0, level))
+    this.platform.bindReading(
+      this.service.getCharacteristic(this.platform.Characteristic.CurrentRelativeHumidity),
+      (status) => status.auxiliaryBattery,
+      (level) => Math.min(100, Math.max(0, level)),
+    )
   }
 }

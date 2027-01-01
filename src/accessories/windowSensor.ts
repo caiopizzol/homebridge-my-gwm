@@ -1,7 +1,7 @@
-import type { CharacteristicValue, PlatformAccessory, Service } from 'homebridge'
+import type { PlatformAccessory, Service } from 'homebridge'
 import type { GWMPlatform } from '../platform.js'
 
-type WindowStatusKey =
+export type WindowStatusKey =
   | 'windowFrontLeftClosed'
   | 'windowFrontRightClosed'
   | 'windowRearLeftClosed'
@@ -14,7 +14,7 @@ export class WindowSensorAccessory {
   constructor(
     private readonly platform: GWMPlatform,
     private readonly accessory: PlatformAccessory,
-    private readonly statusKey: WindowStatusKey,
+    statusKey: WindowStatusKey,
     displayName: string,
   ) {
     this.accessory
@@ -29,17 +29,13 @@ export class WindowSensorAccessory {
 
     this.service.setCharacteristic(this.platform.Characteristic.Name, displayName)
 
-    this.service
-      .getCharacteristic(this.platform.Characteristic.ContactSensorState)
-      .onGet(this.getContactState.bind(this))
-  }
-
-  private getContactState(): CharacteristicValue {
-    const status = this.platform.getVehicleStatus()
-    const isClosed = status?.[this.statusKey] ?? true
-
-    return isClosed
-      ? this.platform.Characteristic.ContactSensorState.CONTACT_DETECTED
-      : this.platform.Characteristic.ContactSensorState.CONTACT_NOT_DETECTED
+    this.platform.bindReading(
+      this.service.getCharacteristic(this.platform.Characteristic.ContactSensorState),
+      (status) => status[statusKey],
+      (detected) =>
+        detected
+          ? this.platform.Characteristic.ContactSensorState.CONTACT_DETECTED
+          : this.platform.Characteristic.ContactSensorState.CONTACT_NOT_DETECTED,
+    )
   }
 }

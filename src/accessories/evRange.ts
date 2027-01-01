@@ -1,4 +1,4 @@
-import type { CharacteristicValue, PlatformAccessory, Service } from 'homebridge'
+import type { PlatformAccessory, Service } from 'homebridge'
 import type { GWMPlatform } from '../platform.js'
 
 export class EVRangeAccessory {
@@ -20,14 +20,10 @@ export class EVRangeAccessory {
 
     this.service.setCharacteristic(this.platform.Characteristic.Name, 'EV Range')
 
-    this.service
-      .getCharacteristic(this.platform.Characteristic.CurrentAmbientLightLevel)
-      .onGet(this.getEVRange.bind(this))
-  }
-
-  private getEVRange(): CharacteristicValue {
-    const status = this.platform.getVehicleStatus()
-    const range = status?.evRange ?? 0
-    return Math.max(0.0001, Math.min(100000, range))
+    this.platform.bindReading(
+      this.service.getCharacteristic(this.platform.Characteristic.CurrentAmbientLightLevel),
+      (status) => status.evRange,
+      (km) => Math.max(0.0001, Math.min(100000, km)),
+    )
   }
 }

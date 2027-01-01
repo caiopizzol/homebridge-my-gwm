@@ -31,32 +31,32 @@ export interface VehicleStatusResponse {
 }
 
 export interface TireData {
-  frontLeft: number
-  frontRight: number
-  rearLeft: number
-  rearRight: number
+  frontLeft?: number
+  frontRight?: number
+  rearLeft?: number
+  rearRight?: number
 }
 
 export interface VehicleStatus {
   doorLocked?: boolean
   trunkClosed?: boolean
-  batteryLevel: number
-  isCharging: boolean
+  batteryLevel?: number
+  isCharging?: boolean
   acOn?: boolean
-  windowFrontLeftClosed: boolean
-  windowFrontRightClosed: boolean
-  windowRearLeftClosed: boolean
-  windowRearRightClosed: boolean
-  sunroofClosed: boolean
+  windowFrontLeftClosed?: boolean
+  windowFrontRightClosed?: boolean
+  windowRearLeftClosed?: boolean
+  windowRearRightClosed?: boolean
+  sunroofClosed?: boolean
   latitude?: number
   longitude?: number
   lastUpdated: Date
-  evRange: number
-  gasRange: number
-  fuelLevel: number
-  auxiliaryBattery: number
-  odometer: number
-  chargerConnected: boolean
+  evRange?: number
+  gasRange?: number
+  fuelLevel?: number
+  auxiliaryBattery?: number
+  odometer?: number
+  chargerConnected?: boolean
   tirePressures: TireData
   tireTemperatures: TireData
 }

@@ -1,4 +1,4 @@
-import type { CharacteristicValue, PlatformAccessory, Service } from 'homebridge'
+import type { PlatformAccessory, Service } from 'homebridge'
 import type { GWMPlatform } from '../platform.js'
 
 export class OdometerAccessory {
@@ -20,14 +20,10 @@ export class OdometerAccessory {
 
     this.service.setCharacteristic(this.platform.Characteristic.Name, 'Odometer')
 
-    this.service
-      .getCharacteristic(this.platform.Characteristic.CurrentAmbientLightLevel)
-      .onGet(this.getOdometer.bind(this))
-  }
-
-  private getOdometer(): CharacteristicValue {
-    const status = this.platform.getVehicleStatus()
-    const km = status?.odometer ?? 0
-    return Math.max(0.0001, Math.min(100000, km))
+    this.platform.bindReading(
+      this.service.getCharacteristic(this.platform.Characteristic.CurrentAmbientLightLevel),
+      (status) => status.odometer,
+      (km) => Math.max(0.0001, Math.min(100000, km)),
+    )
   }
 }

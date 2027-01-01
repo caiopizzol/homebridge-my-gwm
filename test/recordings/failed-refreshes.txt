@@ -117,29 +117,10 @@
   ],
   "readings": {
     "batteryLevel": 62,
-    "isCharging": false,
-    "windowFrontLeftClosed": false,
-    "windowFrontRightClosed": false,
-    "windowRearLeftClosed": false,
-    "windowRearRightClosed": false,
-    "sunroofClosed": false,
     "latitude": 12.345678,
-    "evRange": 0,
-    "gasRange": 0,
-    "fuelLevel": 0,
-    "auxiliaryBattery": 0,
-    "odometer": 0,
-    "chargerConnected": false,
-    "tirePressures": {
-      "frontLeft": 0,
-      "frontRight": 0,
-      "rearLeft": 0,
-      "rearRight": 0
-    },
+    "tirePressures": {},
     "tireTemperatures": {
-      "frontLeft": 0,
       "frontRight": 31,
-      "rearLeft": 0,
       "rearRight": 29
     }
   },
