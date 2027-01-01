@@ -571,7 +571,7 @@ for (const [refreshInterval, expected] of [
 async function startControl(t, name, service, target, current, before, after) {
   const { api, calls, log, config } = setup(t, [login, before, { code: '000000' }, after])
   const platform = new GWMPlatform(log, config, api)
-  vi.spyOn(global, 'setInterval').mockImplementation(() => {})
+  const polling = vi.spyOn(global, 'setInterval').mockImplementation(() => {})
   await platform.discoverDevices()
   const accessory = [...platform.accessories.values()].find((a) => a.displayName === 'GWM ' + name)
   const control = accessory.getService(api.hap.Service[service])
@@ -583,6 +583,7 @@ async function startControl(t, name, service, target, current, before, after) {
   await setter.handleSetRequest(1)
   assert.equal(state.value, 0)
   assert.equal(setter.value, 1)
+  assert.equal(polling.mock.calls.length, 1)
   assert.equal(calls.length, 3)
   assert.equal(timer.mock.calls.length, 1)
   await vi.advanceTimersByTimeAsync(59999)
