@@ -28,4 +28,4 @@ Homebridge checks vehicle status every 15 minutes by default (5 minutes minimum)
 
 **Wait 60 seconds between commands.** Homebridge checks again a minute after My GWM accepts a command. For safety, verify the result at the car.
 
-Based on [hassio-haval-h6-to-mqtt](https://github.com/havaleiros/hassio-haval-h6-to-mqtt).
+Based on [hassio-haval-h6-to-mqtt](https://github.com/havaleiros/hassio-haval-h6-to-mqtt). The MIT license does not cover the client certificate and key in `certs/`, which belong to GWM.
