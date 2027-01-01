@@ -746,21 +746,26 @@ test('command responses expose only usable codes and messages', async (t) => {
   assert.deepEqual(await client.getCommandResult(sequence), result)
 })
 
+const report = (readings) => ({
+  data: {
+    items: Object.entries(readings).map(([name, value]) => ({ code: SENSOR_CODES[name], value })),
+  },
+})
+
 async function discoverServices(t, settings = {}, initialError) {
-  const items = [
-    { code: 2013021, value: '62' },
-    { code: 2013005, value: '83' },
-    { code: 2101001, value: '240' },
-    { code: 2202001, value: '0' },
-    { code: 2208001, value: '0' },
-    { code: 2206001, value: '0' },
-  ]
+  const readings = {
+    ...Object.fromEntries(Object.keys(SENSOR_CODES).map((name) => [name, '0'])),
+    batterySOC: '62',
+    auxiliaryBattery: '83',
+    tirePressureFrontLeft: '240',
+  }
+  const items = report(readings).data.items
   const { api, log, config, calls } = setup(t, [login, initialError ?? { data: { items } }])
   const platform = new GWMPlatform(log, { ...config, ...settings }, api)
   vi.spyOn(global, 'setInterval').mockImplementation(() => {})
   await platform.discoverDevices()
   const accessories = [...platform.accessories.values()]
-  assert.equal(accessories.length, 23)
+  assert.equal(accessories.length, initialError ? 22 : 23)
   const sensor = (name, service, characteristic) => {
     const accessory = accessories.find((entry) => entry.displayName === 'GWM ' + name)
     return accessory
@@ -827,3 +832,112 @@ for (const [unit, reading] of [
     assert.equal(await pressure.handleGetRequest(), reading)
   })
 }
+
+const tires = ['FrontLeft', 'FrontRight', 'RearLeft', 'RearRight']
+const tireSensors = (prefix, label, characteristic, value, reading) =>
+  tires.map((tire) => [
+    prefix + tire,
+    tire.replace(/(?=Left|Right)/, ' ') + label,
+    characteristic,
+    value,
+    reading,
+  ])
+const sensors = [
+  ['batterySOC', 'Battery', 'CurrentRelativeHumidity', '62', 62],
+  ['auxiliaryBattery', '12V Battery', 'CurrentRelativeHumidity', '83', 83],
+  ['evRange', 'EV Range', 'CurrentAmbientLightLevel', '120', 120],
+  ['gasRange', 'Gas Range', 'CurrentAmbientLightLevel', '430', 430],
+  ['odometer', 'Odometer', 'CurrentAmbientLightLevel', '15000', 15000],
+  ['chargingStatus', 'Charging', 'ContactSensorState', '1', 0],
+  ['chargerConnected', 'Charger', 'ContactSensorState', '1', 0],
+  ...tireSensors('window', ' Window', 'ContactSensorState', '0', 1),
+  ['sunroof', 'Sunroof', 'ContactSensorState', '1', 1],
+  ...tireSensors('tirePressure', ' Tire Pressure', 'CurrentAmbientLightLevel', '240', 34.8),
+  ...tireSensors('tireTemp', ' Tire Temp', 'CurrentTemperature', '31', 31),
+]
+
+async function pollSensors(t, responses, prepare = () => {}) {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  const { api, log, config, calls } = setup(t, [login, ...responses])
+  const platform = new GWMPlatform(log, { ...config, refreshInterval: 300 }, api)
+  prepare(platform, api, config)
+  await platform.discoverDevices()
+  const find = (name) =>
+    [...platform.accessories.values()].find((entry) => entry.displayName === 'GWM ' + name)
+  const read = (name, characteristic) =>
+    find(name)
+      .services.flatMap((service) => service.characteristics)
+      .find((entry) => entry.UUID === api.hap.Characteristic[characteristic].UUID)
+  const poll = () => vi.advanceTimersByTimeAsync(300_000)
+  return { api, calls, find, read, poll }
+}
+
+test('a poll pushes every sensor reading to Apple Home before a read', async (t) => {
+  const changed = Object.fromEntries(sensors.map(([code, , , value]) => [code, value]))
+  const opposite = { ...changed, chargingStatus: '0', chargerConnected: '0', sunroof: '3' }
+  for (const tire of tires) opposite['window' + tire] = '1'
+  const { read, poll } = await pollSensors(t, [report(opposite), report(changed)])
+  assert.equal(read('Charging', 'ContactSensorState').value, 1)
+  const events = new Map()
+  for (const [, name, characteristic] of sensors)
+    read(name, characteristic).on('change', ({ newValue }) => events.set(name, newValue))
+  await poll()
+  for (const [, name, , , reading] of sensors) assert.equal(events.get(name), reading, name)
+})
+
+for (const [state, blank] of Object.entries({
+  missing: () => [],
+  empty: (code) => [[code, '']],
+  blank: (code) => [[code, ' ']],
+  'non-numeric': (code) => [[code, 'N/A']],
+})) {
+  test(`a ${state} sensor value is an error in Apple Home, not a reading`, async (t) => {
+    const full = Object.fromEntries(sensors.map(([code, , , value]) => [code, value]))
+    const partial = Object.fromEntries(sensors.flatMap(([code]) => blank(code)))
+    const { api, read, poll } = await pollSensors(t, [
+      report(full),
+      report({ doorLock: '0', ...partial }),
+    ])
+    for (const [, name, characteristic, , reading] of sensors)
+      assert.equal(await read(name, characteristic).handleGetRequest(), reading, name)
+    await poll()
+    for (const [, name, characteristic, , reading] of sensors) {
+      const sensor = read(name, characteristic)
+      await assert.rejects(
+        sensor.handleGetRequest(),
+        (status) => status === api.hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE,
+        name,
+      )
+      assert.equal(sensor.value, reading, name)
+    }
+  })
+}
+
+test('zero stays a reading', async (t) => {
+  const { read } = await pollSensors(t, [report({ batterySOC: '0', tireTempFrontLeft: '0' })])
+  assert.equal(await read('Battery', 'CurrentRelativeHumidity').handleGetRequest(), 0)
+  assert.equal(await read('Front Left Tire Temp', 'CurrentTemperature').handleGetRequest(), 0)
+})
+
+test('the sunroof appears once the car reports it', async (t) => {
+  const { find, read, poll } = await pollSensors(t, [
+    good,
+    report({ sunroof: '3' }),
+    report({ sunroof: '1' }),
+  ])
+  assert.equal(find('Sunroof'), undefined)
+  await poll()
+  assert.equal(await read('Sunroof', 'ContactSensorState').handleGetRequest(), 0)
+  await poll()
+  assert.equal(read('Sunroof', 'ContactSensorState').value, 1)
+})
+
+test('a cached sunroof the car does not report is kept and shows no reading', async (t) => {
+  const { find, read } = await pollSensors(t, [good], (platform, api, config) =>
+    platform.configureAccessory(
+      new api.platformAccessory('GWM Sunroof', api.hap.uuid.generate(config.vin + '-sunroof')),
+    ),
+  )
+  assert.ok(find('Sunroof'))
+  await assert.rejects(read('Sunroof', 'ContactSensorState').handleGetRequest())
+})

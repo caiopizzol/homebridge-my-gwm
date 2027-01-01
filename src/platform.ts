@@ -1,6 +1,7 @@
 import type {
   API,
   Characteristic,
+  CharacteristicValue,
   DynamicPlatformPlugin,
   Logger,
   PlatformAccessory,
@@ -19,7 +20,7 @@ import { OdometerAccessory } from './accessories/odometer.js'
 import { type TirePosition, TirePressureAccessory } from './accessories/tirePressure.js'
 import { TireTemperatureAccessory } from './accessories/tireTemperature.js'
 import { TrunkAccessory } from './accessories/trunk.js'
-import { WindowSensorAccessory } from './accessories/windowSensor.js'
+import { WindowSensorAccessory, type WindowStatusKey } from './accessories/windowSensor.js'
 import { GWMClient } from './api/gwmClient.js'
 import type { GWMConfig, TirePressureUnit, VehicleStatus } from './api/types.js'
 import { PLATFORM_NAME, PLUGIN_NAME } from './settings.js'
@@ -64,7 +65,8 @@ export class GWMPlatform implements DynamicPlatformPlugin {
   public readonly config: PlatformSettings
   private vehicleStatus: VehicleStatus | null = null
   private commandRefresh?: NodeJS.Timeout
-  private readonly controlListeners = new Map<ControlState, () => void>()
+  private readonly statusListeners: ((status: VehicleStatus) => void)[] = []
+  private sunroofRegistered = false
 
   constructor(
     public readonly log: Logger,
@@ -134,12 +136,12 @@ export class GWMPlatform implements DynamicPlatformPlugin {
       return
     }
 
-    this.vehicleStatus = await this.client.getStatus()
+    this.registerAccessories(gwmConfig.vin)
+    await this.refreshStatus()
     if (!this.vehicleStatus) {
       this.log.warn('Could not get initial vehicle status')
     }
 
-    this.registerAccessories(gwmConfig.vin)
     this.startStatusPolling()
   }
 
@@ -178,24 +180,13 @@ export class GWMPlatform implements DynamicPlatformPlugin {
       { id: 'window-fr', name: 'Front Right Window', key: 'windowFrontRightClosed' as const },
       { id: 'window-rl', name: 'Rear Left Window', key: 'windowRearLeftClosed' as const },
       { id: 'window-rr', name: 'Rear Right Window', key: 'windowRearRightClosed' as const },
-      { id: 'sunroof', name: 'Sunroof', key: 'sunroofClosed' as const },
     ]
 
     for (const sensor of windowSensors) {
       const uuid = this.api.hap.uuid.generate(`${vin}-${sensor.id}`)
-      const displayName = `GWM ${sensor.name}`
-
-      let accessory = this.accessories.get(uuid)
-
-      if (!accessory) {
-        this.log.info('Adding new accessory:', displayName)
-        accessory = new this.api.platformAccessory(displayName, uuid)
-        this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory])
-        this.accessories.set(uuid, accessory)
-      }
-
-      new WindowSensorAccessory(this, accessory, sensor.key, sensor.name)
+      this.registerWindowSensor(uuid, sensor.key, sensor.name)
     }
+    this.registerReportedSunroof()
 
     const tirePositions: TirePosition[] = ['frontLeft', 'frontRight', 'rearLeft', 'rearRight']
     const tireNames: Record<TirePosition, string> = {
@@ -232,17 +223,59 @@ export class GWMPlatform implements DynamicPlatformPlugin {
     }
   }
 
+  private registerWindowSensor(uuid: string, key: WindowStatusKey, name: string): void {
+    const displayName = `GWM ${name}`
+    let accessory = this.accessories.get(uuid)
+
+    if (!accessory) {
+      this.log.info('Adding new accessory:', displayName)
+      accessory = new this.api.platformAccessory(displayName, uuid)
+      this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory])
+      this.accessories.set(uuid, accessory)
+    }
+
+    new WindowSensorAccessory(this, accessory, key, name)
+  }
+
+  private registerReportedSunroof(): void {
+    if (this.sunroofRegistered) return
+    const uuid = this.api.hap.uuid.generate(`${this.config.vin}-sunroof`)
+    const reported = this.vehicleStatus?.sunroofClosed !== undefined
+    if (!reported && !this.accessories.has(uuid)) return
+    this.sunroofRegistered = true
+    this.registerWindowSensor(uuid, 'sunroofClosed', 'Sunroof')
+  }
+
   scheduleCommandRefresh(): void {
     clearTimeout(this.commandRefresh)
     this.commandRefresh = setTimeout(() => this.refreshStatus(), COMMAND_REFRESH_DELAY_MS)
   }
 
   onControlUpdate(key: ControlState, listener: () => void): void {
-    this.controlListeners.set(key, listener)
+    this.statusListeners.push((status) => {
+      if (status[key] !== undefined) listener()
+    })
   }
 
   getControlState(key: ControlState): boolean {
-    const value = this.getVehicleStatus()?.[key]
+    return this.getReading((status) => status[key])
+  }
+
+  bindReading<T>(
+    characteristic: Characteristic,
+    select: (status: VehicleStatus) => T | undefined,
+    convert: (value: T) => CharacteristicValue,
+  ): void {
+    characteristic.onGet(() => convert(this.getReading(select)))
+    this.statusListeners.push((status) => {
+      const value = select(status)
+      if (value !== undefined) characteristic.updateValue(convert(value))
+    })
+  }
+
+  private getReading<T>(select: (status: VehicleStatus) => T | undefined): T {
+    const status = this.getVehicleStatus()
+    const value = status ? select(status) : undefined
     if (value === undefined) {
       throw new this.api.hap.HapStatusError(this.api.hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE)
     }
@@ -254,9 +287,8 @@ export class GWMPlatform implements DynamicPlatformPlugin {
       const status = await this.client?.getStatus()
       if (!status || status === this.vehicleStatus) return
       this.vehicleStatus = status
-      for (const [key, notify] of this.controlListeners) {
-        if (status[key] !== undefined) notify()
-      }
+      this.registerReportedSunroof()
+      for (const notify of this.statusListeners) notify(status)
     } catch (err) {
       this.log.error('Status polling failed:', err)
     }

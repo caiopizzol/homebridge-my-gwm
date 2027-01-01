@@ -1,4 +1,4 @@
-import type { CharacteristicValue, PlatformAccessory, Service } from 'homebridge'
+import type { PlatformAccessory, Service } from 'homebridge'
 import type { GWMPlatform } from '../platform.js'
 
 export class GasRangeAccessory {
@@ -20,14 +20,10 @@ export class GasRangeAccessory {
 
     this.service.setCharacteristic(this.platform.Characteristic.Name, 'Gas Range')
 
-    this.service
-      .getCharacteristic(this.platform.Characteristic.CurrentAmbientLightLevel)
-      .onGet(this.getGasRange.bind(this))
-  }
-
-  private getGasRange(): CharacteristicValue {
-    const status = this.platform.getVehicleStatus()
-    const range = status?.gasRange ?? 0
-    return Math.max(0.0001, Math.min(100000, range))
+    this.platform.bindReading(
+      this.service.getCharacteristic(this.platform.Characteristic.CurrentAmbientLightLevel),
+      (status) => status.gasRange,
+      (km) => Math.max(0.0001, Math.min(100000, km)),
+    )
   }
 }
