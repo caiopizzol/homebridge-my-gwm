@@ -136,12 +136,12 @@ export class GWMPlatform implements DynamicPlatformPlugin {
       return
     }
 
-    this.vehicleStatus = await this.client.getStatus()
+    this.registerAccessories(gwmConfig.vin)
+    await this.refreshStatus()
     if (!this.vehicleStatus) {
       this.log.warn('Could not get initial vehicle status')
     }
 
-    this.registerAccessories(gwmConfig.vin)
     this.startStatusPolling()
   }
 

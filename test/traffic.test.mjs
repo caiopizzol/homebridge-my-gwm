@@ -873,6 +873,7 @@ test('a poll pushes every sensor reading to Apple Home before a read', async (t)
   const opposite = { ...changed, chargingStatus: '0', chargerConnected: '0', sunroof: '3' }
   for (const tire of tires) opposite['window' + tire] = '1'
   const { read, poll } = await pollSensors(t, [report(opposite), report(changed)])
+  assert.equal(read('Charging', 'ContactSensorState').value, 1)
   const events = new Map()
   for (const [, name, characteristic] of sensors)
     read(name, characteristic).on('change', ({ newValue }) => events.set(name, newValue))
@@ -883,6 +884,8 @@ test('a poll pushes every sensor reading to Apple Home before a read', async (t)
 for (const [state, blank] of Object.entries({
   missing: () => [],
   empty: (code) => [[code, '']],
+  blank: (code) => [[code, ' ']],
+  'non-numeric': (code) => [[code, 'N/A']],
 })) {
   test(`a ${state} sensor value is an error in Apple Home, not a reading`, async (t) => {
     const full = Object.fromEntries(sensors.map(([code, , , value]) => [code, value]))

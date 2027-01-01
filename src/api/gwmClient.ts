@@ -349,26 +349,26 @@ export class GWMClient {
       const value = findValue(code)
       return value === '0' || value === '1' ? value === active : undefined
     }
-    const readFlag = (code: number, active: string): boolean | undefined => {
-      const value = findValue(code)
-      return value ? value === active : undefined
-    }
     const readNumber = (code: number): number | undefined => {
       const value = findValue(code)
       const number = value?.trim() ? Number(value) : Number.NaN
       return Number.isFinite(number) ? number : undefined
     }
+    const readFlag = (code: number, active: number): boolean | undefined => {
+      const value = readNumber(code)
+      return value === undefined ? undefined : value === active
+    }
     this.cachedStatus = {
       doorLocked: readControl(SENSOR_CODES.doorLock, '0'),
       trunkClosed: readControl(SENSOR_CODES.trunkState, '0'),
       batteryLevel: readNumber(SENSOR_CODES.batterySOC),
-      isCharging: readFlag(SENSOR_CODES.chargingStatus, '1'),
+      isCharging: readFlag(SENSOR_CODES.chargingStatus, 1),
       acOn: readControl(SENSOR_CODES.acStatus, '1'),
-      windowFrontLeftClosed: readFlag(SENSOR_CODES.windowFrontLeft, '1'),
-      windowFrontRightClosed: readFlag(SENSOR_CODES.windowFrontRight, '1'),
-      windowRearLeftClosed: readFlag(SENSOR_CODES.windowRearLeft, '1'),
-      windowRearRightClosed: readFlag(SENSOR_CODES.windowRearRight, '1'),
-      sunroofClosed: readFlag(SENSOR_CODES.sunroof, '3'),
+      windowFrontLeftClosed: readFlag(SENSOR_CODES.windowFrontLeft, 1),
+      windowFrontRightClosed: readFlag(SENSOR_CODES.windowFrontRight, 1),
+      windowRearLeftClosed: readFlag(SENSOR_CODES.windowRearLeft, 1),
+      windowRearRightClosed: readFlag(SENSOR_CODES.windowRearRight, 1),
+      sunroofClosed: readFlag(SENSOR_CODES.sunroof, 3),
       latitude: responseData.data.latitude
         ? Number.parseFloat(responseData.data.latitude)
         : undefined,
@@ -381,7 +381,7 @@ export class GWMClient {
       fuelLevel: readNumber(SENSOR_CODES.fuelLevel),
       auxiliaryBattery: readNumber(SENSOR_CODES.auxiliaryBattery),
       odometer: readNumber(SENSOR_CODES.odometer),
-      chargerConnected: readFlag(SENSOR_CODES.chargerConnected, '1'),
+      chargerConnected: readFlag(SENSOR_CODES.chargerConnected, 1),
       tirePressures: {
         frontLeft: readNumber(SENSOR_CODES.tirePressureFrontLeft),
         frontRight: readNumber(SENSOR_CODES.tirePressureFrontRight),
