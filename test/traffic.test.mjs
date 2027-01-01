@@ -575,7 +575,7 @@ for (const [refreshInterval, expected] of [
 async function startControl(t, name, service, target, current, before, after) {
   const { api, calls, log, config } = setup(t, [login, before, { code: '000000' }, after])
   const platform = new GWMPlatform(log, config, api)
-  vi.spyOn(global, 'setInterval').mockImplementation(() => {})
+  const polling = vi.spyOn(global, 'setInterval').mockImplementation(() => {})
   await platform.discoverDevices()
   const accessory = [...platform.accessories.values()].find((a) => a.displayName === 'GWM ' + name)
   const control = accessory.getService(api.hap.Service[service])
@@ -587,6 +587,7 @@ async function startControl(t, name, service, target, current, before, after) {
   await setter.handleSetRequest(1)
   assert.equal(state.value, 0)
   assert.equal(setter.value, 1)
+  assert.equal(polling.mock.calls.length, 1)
   assert.equal(calls.length, 3)
   assert.equal(timer.mock.calls.length, 1)
   await vi.advanceTimersByTimeAsync(59999)
@@ -941,3 +942,142 @@ test('a cached sunroof the car does not report is kept and shows no reading', as
   assert.ok(find('Sunroof'))
   await assert.rejects(read('Sunroof', 'ContactSensorState').handleGetRequest())
 })
+
+function restart(t, responses) {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  const { api, log, config, calls, lines } = setup(t, responses)
+  const platform = new GWMPlatform(log, { ...config, refreshInterval: 300 }, api)
+  const uuid = api.hap.uuid.generate(config.vin + '-door-lock')
+  const door = new api.platformAccessory('GWM Door Lock', uuid)
+  const lock = door.addService(api.hap.Service.LockMechanism)
+  platform.configureAccessory(door)
+  return {
+    platform,
+    calls,
+    lines,
+    refusal: api.hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE,
+    target: lock.getCharacteristic(api.hap.Characteristic.LockTargetState),
+    current: lock.getCharacteristic(api.hap.Characteristic.LockCurrentState),
+    poll: () => vi.advanceTimersByTimeAsync(300_000),
+  }
+}
+
+const unreachable = (status) =>
+  Object.assign(new Error('unavailable'), status && { response: { status } })
+
+for (const [reason, status] of Object.entries({ 'a network error': undefined, 'HTTP 503': 503 })) {
+  test(`after ${reason} at startup, cached controls fail until a later poll signs in`, async (t) => {
+    const { platform, calls, refusal, target, current, poll } = restart(t, [
+      unreachable(status),
+      unreachable(status),
+      login,
+      report({ doorLock: '0' }),
+      { code: '000000' },
+    ])
+    await platform.discoverDevices()
+    assert.equal(calls.length, 1)
+    await assert.rejects(target.handleSetRequest(1), (error) => error === refusal)
+    await assert.rejects(target.handleGetRequest(), (error) => error === refusal)
+    assert.equal(calls.length, 2)
+    assert.ok(!calls.includes('/vehicle/T5/sendCmd'))
+
+    await poll()
+    assert.equal(calls.length, 4)
+    assert.equal(current.value, 1)
+    await target.handleSetRequest(0)
+    assert.equal(calls.at(-1), '/vehicle/T5/sendCmd')
+  })
+}
+
+for (const [reason, response] of Object.entries({
+  'a GWM code': { code: '607099' },
+  'HTTP 401': unreachable(401),
+  'HTTP 418': unreachable(418),
+})) {
+  test(`after ${reason} at startup, polling stays off and cached controls fail`, async (t) => {
+    const { platform, calls, lines, refusal, target, poll } = restart(t, [response])
+    await platform.discoverDevices()
+    await poll()
+    assert.equal(calls.length, 1)
+    assert.match(lines.at(-1), /polling has not started/)
+    await assert.rejects(target.handleGetRequest(), (error) => error === refusal)
+  })
+}
+
+test('an accepted command starts polling after GWM refused the startup sign-in', async (t) => {
+  const { platform, calls, target, current, poll } = restart(t, [
+    { code: '607099' },
+    login,
+    { code: '000000' },
+    report({ doorLock: '0' }),
+  ])
+  await platform.discoverDevices()
+  await target.handleSetRequest(1)
+  assert.equal(calls.length, 3)
+  await poll()
+  assert.equal(calls.length, 4)
+  assert.equal(current.value, 1)
+})
+
+for (const [reason, refusal] of Object.entries({
+  'a GWM code': { code: '607099' },
+  'HTTP 401': unreachable(401),
+})) {
+  test(`${reason} on a retry after a startup outage stops polling until a command`, async (t) => {
+    const { platform, calls, lines, target, current, poll } = restart(t, [
+      unreachable(),
+      refusal,
+      login,
+      { code: '000000' },
+      report({ doorLock: '0' }),
+    ])
+    await platform.discoverDevices()
+    await poll()
+    assert.equal(calls.length, 2)
+    assert.match(lines.at(-1), /polling has stopped/)
+    await poll()
+    await poll()
+    assert.equal(calls.length, 2)
+
+    await target.handleSetRequest(1)
+    assert.equal(calls.length, 4)
+    await poll()
+    assert.equal(calls.length, 5)
+    assert.equal(current.value, 1)
+  })
+}
+
+test('controls are attached while the startup sign-in is pending', async (t) => {
+  const pending = Promise.withResolvers()
+  const { platform, calls, refusal, target } = restart(t, [pending.promise])
+  const discovery = platform.discoverDevices()
+  const tap = assert.rejects(target.handleSetRequest(1), (error) => error === refusal)
+  pending.resolve(unreachable())
+  await tap
+  await discovery
+  assert.equal(calls.length, 1)
+})
+
+for (const [request, { send, late }] of Object.entries({
+  status: { send: (client) => client.getStatus(), late: good },
+  'command result': {
+    send: (client) => client.getCommandResult('sequence'),
+    late: { data: [{ remoteType: '0', resultCode: '1' }] },
+  },
+})) {
+  test(`a ${request} request stops waiting after 15 seconds`, async (t) => {
+    const pending = Promise.withResolvers()
+    const { dir, log, config, calls } = setup(t, [login, pending.promise])
+    const client = new GWMClient(config, log, dir)
+    await client.authenticate()
+    const deadline = new AbortController()
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(deadline.signal)
+    const result = send(client)
+    await new Promise(setImmediate)
+    assert.equal(calls.length, 2)
+    expect(timeout).toHaveBeenCalledExactlyOnceWith(15_000)
+    deadline.abort()
+    pending.resolve(late)
+    assert.equal(await result, null)
+  })
+}

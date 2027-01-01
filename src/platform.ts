@@ -67,6 +67,7 @@ export class GWMPlatform implements DynamicPlatformPlugin {
   private commandRefresh?: NodeJS.Timeout
   private readonly statusListeners: ((status: VehicleStatus) => void)[] = []
   private sunroofRegistered = false
+  private polling = false
 
   constructor(
     public readonly log: Logger,
@@ -129,20 +130,24 @@ export class GWMPlatform implements DynamicPlatformPlugin {
     }
 
     this.client = new GWMClient(gwmConfig, this.log, this.api.user.storagePath())
+    this.registerAccessories(gwmConfig.vin)
 
     const authenticated = await this.client.authenticate()
-    if (!authenticated) {
-      this.log.error('GWM authentication failed. Status polling has not started.')
+    if (!authenticated && this.client.wasSignInRefused()) {
+      this.log.error('GWM refused sign-in. Status polling has not started.')
       return
     }
 
-    this.registerAccessories(gwmConfig.vin)
+    this.startStatusPolling()
+    if (!authenticated) {
+      this.log.warn('Could not sign in to GWM. Trying again at the next status check.')
+      return
+    }
+
     await this.refreshStatus()
     if (!this.vehicleStatus) {
       this.log.warn('Could not get initial vehicle status')
     }
-
-    this.startStatusPolling()
   }
 
   private registerAccessories(vin: string): void {
@@ -247,6 +252,7 @@ export class GWMPlatform implements DynamicPlatformPlugin {
   }
 
   scheduleCommandRefresh(): void {
+    this.startStatusPolling()
     clearTimeout(this.commandRefresh)
     this.commandRefresh = setTimeout(() => this.refreshStatus(), COMMAND_REFRESH_DELAY_MS)
   }
@@ -295,10 +301,18 @@ export class GWMPlatform implements DynamicPlatformPlugin {
   }
 
   private startStatusPolling(): void {
+    if (this.polling) return
+    this.polling = true
     const effectiveIntervalSeconds = this.getRefreshInterval()
     const interval = effectiveIntervalSeconds * 1000
 
-    setInterval(() => this.refreshStatus(), interval)
+    const timer = setInterval(async () => {
+      await this.refreshStatus()
+      if (this.vehicleStatus || !this.client?.wasSignInRefused()) return
+      clearInterval(timer)
+      this.polling = false
+      this.log.error('GWM refused sign-in. Status polling has stopped.')
+    }, interval)
 
     this.log.info(`Status polling started (every ${effectiveIntervalSeconds}s)`)
   }
