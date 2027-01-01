@@ -85,6 +85,7 @@ export class GWMClient {
   private statusCooldownUntil = 0
   private loginPending?: Promise<boolean>
   private authenticationBlocked = false
+  private signInRefused = false
   private readonly usage: ApiUsageStats = {
     loginRequests: 0,
     statusRequests: 0,
@@ -197,8 +198,13 @@ export class GWMClient {
     return this.loginPending
   }
 
+  wasSignInRefused(): boolean {
+    return this.signInRefused
+  }
+
   private async performAuthentication(): Promise<boolean> {
     this.log.info('Authenticating with GWM...')
+    this.signInRefused = false
     this.usage.loginRequests += 1
 
     try {
@@ -224,6 +230,7 @@ export class GWMClient {
       const body = response.data
       const code = gatewayErrorCode(body)
       if (code) {
+        this.signInRefused = true
         if (code === '308103') {
           this.authenticationBlocked = true
           this.log.error(
@@ -244,7 +251,9 @@ export class GWMClient {
       this.log.error('Authentication failed: No token in response')
       return false
     } catch (err: unknown) {
-      if (isRecord(err) && isRecord(err.response) && err.response.status === 418) {
+      const status = isRecord(err) && isRecord(err.response) ? err.response.status : undefined
+      this.signInRefused = typeof status === 'number' && status >= 400 && status < 500
+      if (status === 418) {
         this.authenticationBlocked = true
         this.log.error(
           'GWM rejected login with HTTP 418. Verify access in My GWM and restart Homebridge.',
@@ -302,6 +311,7 @@ export class GWMClient {
       const client = this.createApiClient()
       const response = await client.get<unknown>(
         `/vehicle/getLastStatus?vin=${this.config.vin}&flag=true`,
+        { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) },
       )
       const body = response.data
       if (body != null) {
@@ -422,6 +432,7 @@ export class GWMClient {
       const client = this.createApiClient()
       const response = await client.get<unknown>(
         `/vehicle/getRemoteCtrlResultT5?seqNo=${seqNo}&vin=${this.config.vin}`,
+        { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) },
       )
 
       const results = isRecord(response.data) ? response.data.data : undefined
